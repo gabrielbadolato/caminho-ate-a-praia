@@ -1,0 +1,60 @@
+# Caminho até a praia
+
+Planejador de caminhada a pé até a praia no Recreio dos Bandeirantes (Rio de Janeiro). Em vez do caminho mais curto, ele procura o caminho menos exposto para o horário em que você vai sair, e calcula ida e volta separadas.
+
+É um site estático: abre no navegador do celular, pode ser instalado na tela inicial e funciona sem sinal depois da primeira visita.
+
+## O que ele faz
+
+- Dá uma nota de exposição de 0 a 100 para cada trecho de rua, que muda com a hora e o dia.
+- Traça a rota de ida e a de volta (a volta considera o tempo de caminhada mais o tempo na praia).
+- Mostra, numa faixa de 24 barras, como fica a exposição da melhor rota para cada hora de saída.
+- Usa o GPS do aparelho para marcar o ponto de saída e mostrar onde você está.
+- Deixa você marcar trechos como "evitar sempre", "evitar à noite" ou "confio". Essas marcações pesam mais que a estimativa.
+
+## Como a nota é calculada
+
+A nota junta quatro coisas:
+
+| Parte | O que olha |
+|---|---|
+| Deserto | comércio aberto naquela hora, portarias, movimento esperado para o tipo de via, beira de mato, terreno vazio ou canal |
+| Escuro | só conta depois do pôr do sol (calculado para a data); usa o dado de iluminação quando existe, senão estima pelo tipo de via |
+| Moto | rua aberta a veículos e com pouca gente por perto |
+| Emboscada | passarela, túnel, escadaria, trilha |
+
+A rota troca distância por exposição: aceita andar mais para passar por trechos de nota menor. Os pesos ficam no começo do `app.js`.
+
+## Limites
+
+- **Não é dado de crime.** Não existe dado público de ocorrência rua a rua no Rio. A nota é uma estimativa feita a partir das características da rua.
+- A base é o OpenStreetMap, que no Recreio tem iluminação mapeada em cerca de 23% das vias e comércio incompleto. Uma rua movimentada pode aparecer como deserta se as lojas não estiverem no mapa.
+- A rota sai menos exposta, não segura. O app ajuda a decidir, não garante nada.
+
+## Privacidade
+
+O ponto de saída, as marcações e a posição do GPS ficam só no navegador do aparelho (`localStorage`). Nada é enviado para servidor nenhum. O site carrega a biblioteca de mapa e as fontes de CDNs públicas (cdnjs e Google Fonts).
+
+## Arquivos
+
+- `index.html`, `app.js`: a página e a lógica (nota, rota, mapa).
+- `data.json`: as ruas já recortadas em trechos, com o entorno de cada um calculado.
+- `sw.js`, `manifest.webmanifest`, ícones: instalação e uso offline.
+- `tools/`: os scripts que geram o `data.json`.
+
+## Atualizar os dados do mapa
+
+Precisa de Python 3 com `shapely`. Dentro de `tools/`:
+
+```
+mkdir -p osm
+python3 fetch.py    # baixa a área do OpenStreetMap em blocos
+python3 parse.py    # junta tudo em osm.pkl
+python3 build.py    # gera ../data.json
+```
+
+Para outra área, mude os limites (`W, E, S, N`) no começo de `fetch.py` e `build.py`.
+
+## Créditos
+
+Dados de ruas: © colaboradores do OpenStreetMap, sob a licença ODbL. Mapa desenhado com Leaflet.
