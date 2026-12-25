@@ -1,4 +1,4 @@
-/* Caminho até a praia: nota de exposição por trecho e por horário, rota a pé de ida e volta.
+/* Olho na Rua: nota de exposição por trecho e por horário, rota a pé de ida e volta.
    Dados: data.json (ruas do OpenStreetMap já recortadas em trechos, com o entorno de cada um). */
 (function () {
 'use strict';
