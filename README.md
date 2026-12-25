@@ -1,6 +1,6 @@
 # Olho na Rua
 
-Site: https://gabrielbadolato.github.io/caminho-ate-a-praia/
+Site: https://gabrielbadolato.github.io/olho-na-rua/
 
 Planejador de caminhada a pé até a praia no Recreio dos Bandeirantes (Rio de Janeiro). Em vez do caminho mais curto, ele procura o caminho menos exposto para o horário em que você vai sair, e calcula ida e volta separadas.
 
