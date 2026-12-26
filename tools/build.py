@@ -215,6 +215,51 @@ def tree(pts):
     return STRtree(g),g
 t_poi,_=tree(pois); t_gate,_=tree(gates); t_bus,_=tree(busst); t_bld,_=tree(blds)
 
+# ---------- cadastro de endereços do Censo 2022 (CNEFE), se cnefe_area.csv existir (ver cnefe.py)
+import os, re, csv
+CN=None
+if os.path.exists('cnefe_area.csv'):
+    def est_cat(d):
+        # descrição livre do recenseador -> (categoria, peso)
+        if re.search(r'BEBIDA|ADEGA',d): return ('food',1)
+        if re.search(r'TERRENO|BALDIO',d): return ('lot',1)
+        if re.search(r'VAG[OA]|VAZI[OA]|FECHAD|DESOCUPAD|ABANDON|GALPAO|GARAGEM|ESTACIONAMENTO|DEPOSITO|NAO TEM|DESATIVAD',d): return ('dead',1)
+        if re.search(r'POSTO (DE )?(GASOLINA|COMBUSTIVEL|SHELL|IPIRANGA|BR)|HOTEL|POUSADA|MOTEL|HOSPITAL|\bUPA\b|DELEGACIA|BOMBEIRO',d): return ('c24',1)
+        if re.search(r'\bBAR\b|RESTAURANTE|LANCHONETE|PIZZARIA|HAMBURG|CHURRASC|QUIOSQUE|\bACAI\b|SORVET|PASTEL|CAFETERIA|\bCAFE\b|SUSHI|JAPONES|GALETO|BOTEQUIM|CHOPP|CERVEJ|CONVENIENCIA|ESPETINHO|TAPIOCA',d): return ('food',1)
+        if re.search(r'ACADEMIA|CROSSFIT',d): return ('gym',1)
+        if re.search(r'SUPERMERCADO|SHOPPING|CENTRO COMERCIAL|\bMERCADO\b|ATACAD',d): return ('shop',3)
+        if re.search(r'PADARIA|FARMACIA|DROGA|HORTIFRUTI|MERCADINHO|MERCEARIA|ACOUGUE',d): return ('shop',1.5)
+        if d in('','SEM NOME','NAO IDENTIFICADO','INDETERMINADO','XXX','0'): return ('shop',0.5)
+        return ('shop',1)
+    cn_pts={k:[] for k in('dom','shop','food','c24','gym','sch','obra','lot','dead','port')}
+    cn_w={k:[] for k in cn_pts}
+    groups=collections.defaultdict(list)
+    n_cn=0
+    for r in csv.DictReader(open('cnefe_area.csv',encoding='utf-8')):
+        la=float(r['lat']); lo=float(r['lon']); e=r['especie']; n_cn+=1
+        if e in('1','2'):
+            cat,w=('dom',1)
+            if r['numero'] not in('','0','SN'): groups[(r['logradouro'],r['numero'])].append((la,lo))
+        elif e=='4': cat,w=('sch',1)
+        elif e=='5': cat,w=('shop',1)
+        elif e=='8': cat,w=('shop',0.5)
+        elif e=='7': cat,w=('obra',1)
+        elif e=='6': cat,w=est_cat(r['desc'])
+        else: continue
+        cn_pts[cat].append((la,lo)); cn_w[cat].append(w)
+    for k,g in groups.items():           # dez ou mais moradias no mesmo número: prédio ou condomínio, provável portaria
+        if len(g)>=10:
+            cn_pts['port'].append((sum(x[0] for x in g)/len(g),sum(x[1] for x in g)/len(g))); cn_w['port'].append(1)
+    CN={k:(STRtree([Point(xy(a,b)) for a,b in v]),v,cn_w[k]) for k,v in cn_pts.items() if v}
+    print('CNEFE',n_cn,{k:len(v) for k,v in cn_pts.items()})
+def cn_sum(cat,ls,rad):
+    if CN is None or cat not in CN: return 0
+    t,pts,ws=CN[cat]; s=0
+    for i in t.query(ls.buffer(rad)):
+        if ls.distance(Point(xy(*pts[i])))<=rad: s+=ws[i]
+    return s
+CN_COLS=[('dom',40),('port',45),('shop',45),('food',45),('c24',45),('gym',45),('sch',60),('obra',40),('lot',40),('dead',40)]
+
 # ---------- names
 names=[]; nidx={}
 def name_i(t):
@@ -253,6 +298,8 @@ for p in pieces:
     p['wat']=ls.intersection(wat_geom).length/L
     p['park']=ls.intersection(park_buf).length/L
     p['orla']=1 if ls.intersects(beach_buf) else 0
+    if CN is not None:
+        for cat,rad in CN_COLS: p['cn_'+cat]=cn_sum(cat,ls,rad)
 # label sequence along street
 byname=collections.defaultdict(list)
 for i,p in enumerate(pieces):
@@ -291,7 +338,7 @@ def polys_out(geom,simp=2.0,minarea=150):
                 res.append([ring(gg.exterior.coords)]+[ring(r.coords) for r in gg.interiors if Polygon(r).area>400])
     return res
 out=[]
-out.append({"k":"meta","bbox":[S,W,N,E],"kx":KX,"ky":KY,"n_nodes":len(gnodes),"n_edges":len(pieces),"osm_date":"2026-12-25","lit_cov":round(100*litlen/sum(p['len'] for p in pieces),1)})
+out.append({"k":"meta","bbox":[S,W,N,E],"kx":KX,"ky":KY,"n_nodes":len(gnodes),"n_edges":len(pieces),"osm_date":"2026-12-25","lit_cov":round(100*litlen/sum(p['len'] for p in pieces),1),"cnefe":CN is not None})
 nd=[]; 
 for la,lo in gnodes: nd+=list(q(la,lo))
 out.append({"k":"nodes","v":nd})
@@ -310,6 +357,10 @@ for p in pieces:
     for k in('shop','food','c24','gym','sch'): cols[k].append(round(min(p[k],9)*2)/2 if p[k]%1 else int(min(p[k],9)))
     cols['gate'].append(min(p['gate'],6)); cols['bus'].append(min(p['bus'],4)); cols['bld'].append(min(p['bld'],20)); cols['apt'].append(min(p['apt'],8))
     for k in('vac','wat','park'): cols[k].append(round(p[k]*10))
+    if CN is not None:
+        cols['cdom'].append(min(int(p['cn_dom']),400)); cols['cport'].append(min(int(p['cn_port']),8))
+        for k in('shop','food','c24','gym','sch'): cols['c'+k].append(round(min(p['cn_'+k],12)*2)/2)
+        for k in('obra','lot','dead'): cols['c'+k].append(min(int(p['cn_'+k]),9))
 for k,v in cols.items(): out.append({"k":"e_"+k,"v":v})
 out.append({"k":"poly_sea","v":polys_out(sea_poly,3)})
 out.append({"k":"poly_beach","v":polys_out(beach_u,2)})

@@ -302,13 +302,14 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
       <summary>Como a nota é calculada</summary>
       <p>Cada trecho de rua recebe uma nota de 0 a 100 para o horário escolhido. Ela junta quatro coisas:</p>
       <ul>
-        <li><b>Deserto:</b> pouco comércio aberto naquela hora, poucas portarias, pouco movimento esperado para o tipo de via, beira de mato, terreno vazio ou canal.</li>
+        <li><b>Deserto:</b> pouca gente morando no trecho, pouco comércio aberto naquela hora, poucos prédios com portaria, pouco movimento esperado para o tipo de via, beira de mato, terreno baldio, obra ou canal.</li>
         <li><b>Escuro:</b> só conta depois do pôr do sol, calculado para a data. Usa o dado de iluminação quando existe; quando não existe, estima pelo tipo de via.</li>
         <li><b>Moto:</b> rua aberta a veículos e com pouca gente por perto.</li>
         <li><b>Ponto de emboscada:</b> passarela, túnel, escadaria, trilha.</li>
       </ul>
       <p>A rota troca distância por exposição: aceita andar mais para passar por trechos de nota menor.</p>
-      <p><b>Limites.</b> Não há dado público de crime rua a rua no Rio, então nada aqui é estatística de ocorrência. A base é o OpenStreetMap (<span id="osmDate"></span>), que no Recreio tem iluminação mapeada em só <span id="litCov"></span>% das vias e comércio incompleto. Uma rua movimentada pode aparecer como deserta se as lojas não estiverem no mapa. Use suas marcações para corrigir. A rota sai menos exposta, não segura.</p>
+      <p><b>De onde vêm os dados.</b> As ruas são do OpenStreetMap (<span id="osmDate"></span>). As moradias, os estabelecimentos, as obras e os terrenos vêm do cadastro de endereços do Censo 2022, do IBGE.</p>
+      <p><b>Limites.</b> Não há dado público de crime rua a rua no Rio, então nada aqui é estatística de ocorrência. O Censo é de 2022 e não diz horário de funcionamento: comércio que abriu, fechou ou só funciona de dia pode estar errado. A iluminação está mapeada em só <span id="litCov"></span>% das vias; no resto é estimada. Use suas marcações para corrigir. A rota sai menos exposta, não segura.</p>
     </details>
   </aside>
 

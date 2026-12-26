@@ -20,7 +20,7 @@ A nota junta quatro coisas:
 
 | Parte | O que olha |
 |---|---|
-| Deserto | comércio aberto naquela hora, portarias, movimento esperado para o tipo de via, beira de mato, terreno vazio ou canal |
+| Deserto | quanta gente mora no trecho, comércio aberto naquela hora, prédios com portaria, movimento esperado para o tipo de via, beira de mato, terreno baldio, obra ou canal |
 | Escuro | só conta depois do pôr do sol (calculado para a data); usa o dado de iluminação quando existe, senão estima pelo tipo de via |
 | Moto | rua aberta a veículos e com pouca gente por perto |
 | Emboscada | passarela, túnel, escadaria, trilha |
@@ -30,7 +30,8 @@ A rota troca distância por exposição: aceita andar mais para passar por trech
 ## Limites
 
 - **Não é dado de crime.** Não existe dado público de ocorrência rua a rua no Rio. A nota é uma estimativa feita a partir das características da rua.
-- A base é o OpenStreetMap, que no Recreio tem iluminação mapeada em cerca de 23% das vias e comércio incompleto. Uma rua movimentada pode aparecer como deserta se as lojas não estiverem no mapa.
+- As moradias e os estabelecimentos vêm do Censo 2022. Ele não diz horário de funcionamento, e o que abriu ou fechou depois não aparece.
+- A iluminação está mapeada em cerca de 23% das vias. No resto ela é estimada pelo tipo de via.
 - A rota sai menos exposta, não segura. O app ajuda a decidir, não garante nada.
 
 ## Privacidade
@@ -40,7 +41,7 @@ O ponto de saída, as marcações e a posição do GPS ficam só no navegador do
 ## Arquivos
 
 - `index.html`, `app.js`: a página e a lógica (nota, rota, mapa).
-- `data.json`: as ruas já recortadas em trechos, com o entorno de cada um calculado.
+- `data.json`: as ruas já recortadas em trechos, com o entorno de cada um calculado. Do Censo entram só contagens por trecho (quantas moradias, quantos estabelecimentos), nenhum endereço.
 - `sw.js`, `manifest.webmanifest`, ícones: instalação e uso offline.
 - `tools/`: os scripts que geram o `data.json`.
 
@@ -52,11 +53,14 @@ Precisa de Python 3 com `shapely`. Dentro de `tools/`:
 mkdir -p osm
 python3 fetch.py    # baixa a área do OpenStreetMap em blocos
 python3 parse.py    # junta tudo em osm.pkl
+python3 cnefe.py    # baixa o cadastro de endereços do Censo 2022 (uns 95 MB) e recorta a área
 python3 build.py    # gera ../data.json
 ```
 
-Para outra área, mude os limites (`W, E, S, N`) no começo de `fetch.py` e `build.py`.
+O passo do `cnefe.py` é opcional: sem ele o `build.py` usa só o OpenStreetMap.
+
+Para outra área, mude os limites (`W, E, S, N`) no começo de `fetch.py`, `cnefe.py` e `build.py`. Fora do município do Rio, troque também o endereço do arquivo no `cnefe.py`.
 
 ## Créditos
 
-Dados de ruas: © colaboradores do OpenStreetMap, sob a licença ODbL. Mapa desenhado com Leaflet.
+Dados de ruas: © colaboradores do OpenStreetMap, sob a licença ODbL. Moradias e estabelecimentos: IBGE, Cadastro Nacional de Endereços para Fins Estatísticos (CNEFE), Censo Demográfico 2022. Mapa desenhado com Leaflet.

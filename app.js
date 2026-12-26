@@ -142,7 +142,7 @@ var D = {}, NN, NE, bbox;
 var NLAT, NLON, NMX, NMY;                // nós
 var EA, EB, EL, EC, ENAME, ESEQ, ELIT, EFL, EGM, ELL, EBB;   // trechos
 var F = {};                              // colunas do entorno
-var NAMES, isBeach;
+var NAMES, isBeach, HAS_CN = false;
 var off, adjE, adjN;
 var grid = new Map(), stamp, stampN = 0;
 var POLY = {}, POIS = [];
@@ -163,6 +163,9 @@ function prepare(recs) {
   EA = Int32Array.from(D.e_a); EB = Int32Array.from(D.e_b); EL = Float32Array.from(D.e_l); EC = Uint8Array.from(D.e_c);
   ENAME = Int32Array.from(D.e_n); ESEQ = Int32Array.from(D.e_s); ELIT = Int8Array.from(D.e_lit); EFL = Uint8Array.from(D.e_fl);
   ['shop', 'food', 'c24', 'gym', 'sch', 'gate', 'bus', 'bld', 'apt', 'vac', 'wat', 'park'].forEach(function (k) { F[k] = Float32Array.from(D['e_' + k]); });
+  // colunas do cadastro de endereços do Censo 2022 (IBGE); se o data.json for antigo, ficam zeradas
+  HAS_CN = !!D.meta.cnefe;
+  ['cdom', 'cport', 'cshop', 'cfood', 'cc24', 'cgym', 'csch', 'cobra', 'clot', 'cdead'].forEach(function (k) { F[k] = D['e_' + k] ? Float32Array.from(D['e_' + k]) : new Float32Array(NE); });
   NAMES = D.names;
   EGM = new Array(NE); ELL = new Array(NE); EBB = new Float64Array(NE * 4);
   var deg = new Int32Array(NN + 1);
@@ -256,11 +259,18 @@ function computeR(ctx, out, comp) {
   var dayI = 0.7 + 0.3 * night, dayM = 0.6 + 0.4 * night, dayT = 0.55 + 0.45 * night;
   for (var e = 0; e < NE; e++) {
     var c = EC[e], fl = EFL[e], orla = fl & 8 ? 1 : 0;
-    var E = F.shop[e] * 0.45 * shopF + F.food[e] * 0.55 * foodF + F.c24[e] * 0.8 + F.gym[e] * 0.4 * gymF + F.sch[e] * 0.5 * schF
-      + Math.min(F.gate[e], 4) * 0.3 + Math.min(F.apt[e], 5) * 0.12 + Math.min(F.bld[e], 12) * 0.025 * (0.5 + 0.5 * flow)
+    // comércio: vale a fonte que enxergou mais (mapa ou Censo); moradia e portaria vêm do Censo quando ele existe
+    var shop = Math.max(F.shop[e], F.cshop[e]), food = Math.max(F.food[e], F.cfood[e]), c24 = Math.max(F.c24[e], F.cc24[e]);
+    var gym = Math.max(F.gym[e], F.cgym[e]), sch = Math.max(F.sch[e], F.csch[e]);
+    var port = Math.max(Math.min(F.gate[e], 4), Math.min(F.cport[e], 4));
+    var res = HAS_CN ? 0.6 * (1 - Math.exp(-F.cdom[e] / 30)) * (0.4 + 0.6 * flow)
+      : Math.min(F.apt[e], 5) * 0.12 + Math.min(F.bld[e], 12) * 0.025 * (0.5 + 0.5 * flow);
+    var E = shop * 0.45 * shopF + food * 0.55 * foodF + c24 * 0.8 + gym * 0.4 * gymF + sch * 0.5 * schF
+      + port * 0.3 + res + Math.min(F.cobra[e], 3) * 0.12 * shopF
       + F.bus[e] * 0.3 * flow + CLSFLOW[c] * flow + orla * 1.3 * beachF + (fl & 16 ? 0.5 : 0) + (fl & 32 ? 0.4 * beachF : 0);
     var A = 1 - Math.exp(-E);
-    var vac = Math.min(1, F.vac[e] / 10 + F.park[e] / 10 * (0.2 + 0.6 * night));
+    var vac = Math.min(1, F.vac[e] / 10 + F.park[e] / 10 * (0.2 + 0.6 * night)
+      + Math.min(F.clot[e], 2) * 0.25 + Math.min(F.cdead[e], 4) * 0.06 + Math.min(F.cobra[e], 3) * 0.1 * night);
     var I = clamp(((1 - A) * (1 + 0.25 * vac) + 0.2 * vac * A + 0.1 * F.wat[e] / 10) * dayI, 0, 1);
     var dark = ELIT[e] === 1 ? 0.12 : ELIT[e] === 0 ? 1 : (orla ? Math.min(0.3, DARKCLS[c]) : DARKCLS[c]);
     if (fl & 4) dark = Math.min(1, dark + 0.15);
@@ -409,7 +419,7 @@ function queueRepaint() { if (repaintQ) return; repaintQ = requestAnimationFrame
 function initMap() {
   var S = bbox[0], W = bbox[1], N = bbox[2], E = bbox[3];
   map = L.map('map', { minZoom: 13, maxZoom: 18, zoomControl: false, maxBounds: [[S - 0.01, W - 0.01], [N + 0.01, E + 0.01]], maxBoundsViscosity: 0.9, attributionControl: true });
-  map.attributionControl.setPrefix(false).addAttribution('Ruas: © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>');
+  map.attributionControl.setPrefix(false).addAttribution('Ruas: © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a> · Endereços: IBGE, Censo 2022');
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   map.createPane('base').style.zIndex = 100; map.createPane('halo').style.zIndex = 150;
   var Grid = L.GridLayer.extend({ createTile: function (co) { var cv = document.createElement('canvas'); this.options.draw(cv, co); return cv; } });
@@ -591,10 +601,12 @@ function fillSheet(e) {
   var f = $('shFacts'); f.textContent = ''; var fl = EFL[e];
   var add = function (t) { f.appendChild(el('li', null, t)); };
   add('Iluminação: ' + (ELIT[e] === 1 ? 'mapeada como iluminada' : ELIT[e] === 0 ? 'mapeada como sem luz' : 'sem dado, estimada pelo tipo de via'));
-  var com = F.shop[e] + F.food[e] + F.c24[e] + F.gym[e];
-  add(com ? 'Comércio e serviços mapeados por perto: ' + Math.round(com) : 'Nenhum comércio mapeado por perto');
-  if (F.gate[e]) add('Portões ou portarias por perto: ' + F.gate[e]);
-  var x = []; if (F.vac[e] >= 3) x.push('beira de mato ou terreno vazio'); if (F.wat[e] >= 3) x.push('beira de canal ou lagoa'); if (F.park[e] >= 3) x.push('ao lado de praça ou parque');
+  var com = Math.max(F.shop[e], F.cshop[e]) + Math.max(F.food[e], F.cfood[e]) + Math.max(F.c24[e], F.cc24[e]) + Math.max(F.gym[e], F.cgym[e]);
+  add(com ? 'Comércio e serviços por perto: ' + Math.round(com) : 'Nenhum comércio registrado por perto');
+  if (HAS_CN) add(F.cdom[e] ? 'Moradias por perto (Censo 2022): ' + (F.cdom[e] >= 400 ? '400 ou mais' : F.cdom[e]) : 'Nenhuma moradia registrada por perto');
+  if (F.cport[e]) add('Prédios ou condomínios com 10 ou mais moradias: ' + F.cport[e]);
+  else if (F.gate[e]) add('Portões ou portarias por perto: ' + F.gate[e]);
+  var x = []; if (F.vac[e] >= 3) x.push('beira de mato ou terreno vazio'); if (F.clot[e]) x.push('terreno baldio registrado'); if (F.cobra[e]) x.push('obra ou reforma por perto'); if (F.cdead[e] >= 2) x.push('imóveis vagos ou fechados'); if (F.wat[e] >= 3) x.push('beira de canal ou lagoa'); if (F.park[e] >= 3) x.push('ao lado de praça ou parque');
   if (fl & 1) x.push('passarela ou ponte'); if (fl & 2) x.push('túnel'); if (fl & 4) x.push('sem calçamento'); if (fl & 8) x.push('orla'); if (fl & 16) x.push('polícia a menos de 250 m');
   if (x.length) add(x.join(' · ').replace(/^./, function (ch) { return ch.toUpperCase(); }));
   var mk = markOf[e]; if (mk) add('Sua marcação: ' + (mk === 1 ? 'evitar sempre' : mk === 2 ? 'evitar à noite' : 'confio'));
@@ -766,6 +778,8 @@ function start(hotData) {
   });
 }
 if (!window.claude && window.top === window.self && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { });
+// para conferência: quantos km de via caem em cada nível no horário mostrado
+window.olhoNiveis = function () { var by = [0, 0, 0, 0]; for (var e = 0; e < NE; e++) by[lvOf(R[e])] += EL[e]; return by.map(function (m) { return Math.round(m / 100) / 10; }); };
 var hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(function () { return persistObj(true); });
 if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
