@@ -553,7 +553,7 @@ function render() {
     li.appendChild(b); ul.appendChild(li);
   });
   if (selEdge >= 0 && !$('sheet').hidden) fillSheet(selEdge);
-  highlightStrip();
+  highlightStrip(); fcRender();
 }
 function flash(es) {
   flashLayer.clearLayers();
@@ -619,6 +619,7 @@ function fillSheet(e) {
   var x = []; if (F.vac[e] >= 3) x.push('beira de mato ou terreno vazio'); if (F.clot[e]) x.push('terreno baldio registrado'); if (F.cobra[e]) x.push('obra ou reforma por perto'); if (F.cdead[e] >= 2) x.push('imóveis vagos ou fechados'); if (F.wat[e] >= 3) x.push('beira de canal ou lagoa'); if (F.park[e] >= 3) x.push('ao lado de praça ou parque');
   if (fl & 1) x.push('passarela ou ponte'); if (fl & 2) x.push('túnel'); if (fl & 4) x.push('sem calçamento'); if (fl & 8) x.push('orla'); if (fl & 16) x.push('polícia a menos de 250 m');
   if (x.length) add(x.join(' · ').replace(/^./, function (ch) { return ch.toUpperCase(); }));
+  if (fcOk && fc.ts) add('Tiroteios registrados a até ' + FC_NEAR + ' m (Fogo Cruzado): ' + fcPhrase(fcNear(ELL[e])));
   var mk = markOf[e]; if (mk) add('Sua marcação: ' + (mk === 1 ? 'evitar sempre' : mk === 2 ? 'evitar à noite' : 'confio'));
   Array.prototype.forEach.call($('shMarks').children, function (b) { b.classList.toggle('on', 'ANT'[mk - 1] === b.dataset.b); });
 }
@@ -658,6 +659,136 @@ function showMe(pos) {
   } else { meMarker.setLatLng(ll); meCircle.setLatLng(ll).setRadius(acc); }
 }
 function hideMe() { if (meMarker) { meMarker.remove(); meCircle.remove(); meMarker = meCircle = null; } }
+// ---------------------------------------------------------------- tiroteios (Fogo Cruzado)
+// Só no site próprio: o aparelho entra na conta do usuário no Fogo Cruzado, pede os registros da cidade inteira
+// (assim o serviço não fica sabendo de que rua se trata) e guarda só os que caem na área do mapa.
+// A senha não é guardada. Os registros não entram na nota; aparecem como aviso.
+var fcOk = !window.claude && window.top === window.self;
+var FC_API = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('fcapi')) || 'https://api-service.fogocruzado.org.br/api/v2';
+var FC_KEY = 'olho-na-rua-fc-v1', FC_NEAR = 250, FC_DAYS = 365;
+var fc = { ts: 0, show: true, items: [] };      // items: [lat, lon, ms, marcas (1 ação policial, 2 com vítima), motivo]
+var fcLayer = null, fcBusy = false;
+function fcLoad() { try { var o = JSON.parse(localStorage.getItem(FC_KEY)); if (o && Array.isArray(o.items)) fc = { ts: +o.ts || 0, show: o.show !== false, items: o.items }; } catch (e) { } }
+function fcSave() { try { localStorage.setItem(FC_KEY, JSON.stringify(fc)); } catch (e) { } }
+function fcMsg(t) { var m = $('fcMsg'); m.textContent = t || ''; m.hidden = !t; }
+function dmy(ms, withYear) { var d = new Date(ms + TZ * 3600e3), p = function (n) { return (n < 10 ? '0' : '') + n; }; return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + (withYear ? '/' + d.getUTCFullYear() : ''); }
+function ymd(ms) { var d = new Date(ms + TZ * 3600e3), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()); }
+function fcCall(path, token, body) {
+  var h = {}; if (token) h.Authorization = 'Bearer ' + token; if (body) h['Content-Type'] = 'application/json';
+  return fetch(FC_API + path, { method: body ? 'POST' : 'GET', headers: h, body: body ? JSON.stringify(body) : undefined }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j && j.msg ? String(j.msg) : 'HTTP ' + r.status); e.status = r.status; throw e; } return j; });
+  });
+}
+function fcList(j) { return j && Array.isArray(j.data) ? j.data : Array.isArray(j) ? j : []; }
+function fcFetchAll(email, pass, progress) {
+  var token, idState, idCity, got = [], take = 100, now = Date.now();
+  var wins = [[now - FC_DAYS * 864e5, now - 183 * 864e5], [now - 182 * 864e5, now]];
+  function page(w, p) {
+    var q = '/occurrences?order=DESC&page=' + p + '&take=' + take + '&idState=' + idState + '&idCities=' + idCity + '&initialdate=' + ymd(wins[w][0]) + '&finaldate=' + ymd(wins[w][1]);
+    return fcCall(q, token).catch(function (e) {
+      if (e.status === 400 && take > 20 && p === 1) { take = 20; return page(w, 1).then(function () { return null; }); }
+      throw e;
+    }).then(function (j) {
+      if (!j) return null;
+      fcList(j).forEach(function (o) {
+        var la = parseFloat(o.latitude), lo = parseFloat(o.longitude), ms = Date.parse(o.date);
+        if (!(la >= bbox[0] && la <= bbox[2] && lo >= bbox[1] && lo <= bbox[3]) || isNaN(ms)) return;
+        var why = o.contextInfo && o.contextInfo.mainReason && o.contextInfo.mainReason.name;
+        got.push([+la.toFixed(5), +lo.toFixed(5), ms, (o.policeAction ? 1 : 0) | (o.victims && o.victims.length ? 2 : 0), why ? String(why).slice(0, 60) : '']);
+      });
+      var pm = j.pageMeta || {}, pages = pm.pageCount || p;
+      progress('Buscando registros… parte ' + (w + 1) + ' de 2, página ' + p + ' de ' + pages);
+      if (pm.hasNextPage && p < 200) return page(w, p + 1);
+      return null;
+    });
+  }
+  progress('Entrando no Fogo Cruzado…');
+  return fcCall('/auth/login', null, { email: email, password: pass }).then(function (j) {
+    token = j && j.data && j.data.accessToken; if (!token) throw new Error('resposta sem chave de acesso');
+    return fcCall('/states', token);
+  }).then(function (j) {
+    var s = fcList(j).filter(function (x) { return norm(String(x.name || '')) === 'rio de janeiro'; })[0];
+    if (!s) throw new Error('não achei o estado do Rio na lista do serviço'); idState = s.id;
+    return fcCall('/cities?stateId=' + idState + '&cityName=' + encodeURIComponent('RIO DE JANEIRO'), token).catch(function () { return fcCall('/cities?stateId=' + idState, token); });
+  }).then(function (j) {
+    var pick = function (l) { return l.filter(function (x) { return norm(String(x.name || '')) === 'rio de janeiro'; })[0]; };
+    var c = pick(fcList(j)); if (c) return c;
+    return fcCall('/cities?stateId=' + idState, token).then(function (j2) { return pick(fcList(j2)); });
+  }).then(function (c) {
+    if (!c) throw new Error('não achei a cidade do Rio na lista do serviço'); idCity = c.id;
+    return page(0, 1);
+  }).then(function () { return page(1, 1); }).then(function () {
+    var seen = {}; return got.filter(function (g) { var k = g[0] + ',' + g[1] + ',' + g[2]; if (seen[k]) return false; seen[k] = 1; return true; }).sort(function (a, b) { return b[2] - a[2]; });
+  });
+}
+// distância em metros de um ponto a uma linha de [lat, lon]
+function mXY(la, lo) { return [(lo - LON) * 102460, (la - LAT) * 110540]; }
+function distToLine(la, lo, line) {
+  var p = mXY(la, lo), best = Infinity, a = mXY(line[0][0], line[0][1]);
+  if (line.length === 1) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+  for (var i = 1; i < line.length; i++) {
+    var b = mXY(line[i][0], line[i][1]), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+    var t = L2 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0, 1) : 0, d = Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+    if (d < best) best = d; a = b;
+  }
+  return best;
+}
+function fcNear(line) { return fc.items.filter(function (it) { return distToLine(it[0], it[1], line) <= FC_NEAR; }); }
+function fcWhen(ms) { var d = new Date(ms + TZ * 3600e3); return dmy(ms, true) + ' às ' + hhmm(d.getUTCHours() * 60 + d.getUTCMinutes()); }
+function fcPhrase(list) {
+  if (!list.length) return 'nenhum nos últimos 12 meses';
+  var n30 = list.filter(function (it) { return Date.now() - it[2] <= 30 * 864e5; }).length;
+  return list.length + ' nos últimos 12 meses' + (n30 ? ', ' + n30 + ' nos últimos 30 dias' : '') + '; o mais recente em ' + dmy(list[0][2], true);
+}
+function fcDraw() {
+  if (!fcLayer) return;
+  fcLayer.clearLayers(); $('legFc').hidden = !(fc.ts && fc.show && fc.items.length);
+  if (!fc.ts || !fc.show) return;
+  fc.items.forEach(function (it) {
+    var age = (Date.now() - it[2]) / 864e5;
+    var m = L.circleMarker([it[0], it[1]], { pane: 'fcPane', radius: 6, color: '#fff', weight: 1.5, fillColor: '#ff4fd8', fillOpacity: age <= 30 ? 1 : age <= 90 ? 0.7 : 0.4, opacity: age <= 90 ? 1 : 0.6, bubblingMouseEvents: false });
+    var box = el('div', 'fcpop'); box.appendChild(el('b', null, 'Tiroteio registrado')); box.appendChild(el('div', null, fcWhen(it[2])));
+    var x = []; if (it[4]) x.push(it[4]); if ((it[3] & 1) && norm(it[4]) !== 'acao policial') x.push('ação policial'); if (it[3] & 2) x.push('com vítima');
+    if (x.length) box.appendChild(el('div', null, x.join(' · '))); box.appendChild(el('small', null, 'Fonte: Fogo Cruzado'));
+    m.bindPopup(box, { maxWidth: 220 }); m.addTo(fcLayer);
+  });
+}
+function fcRender() {
+  if (!fcOk || !ready) return;
+  var has = !!fc.ts, days = has ? Math.floor((Date.now() - fc.ts) / 864e5) : 0;
+  $('fcSub').textContent = has ? fc.items.length + ' na área · atualizado em ' + dmy(fc.ts) : '';
+  $('fcActions').hidden = !has; if (has && !fcBusy && !$('fcForm').dataset.open) $('fcForm').hidden = true; if (!has) $('fcForm').hidden = false;
+  $('fcShow').setAttribute('aria-pressed', fc.show ? 'true' : 'false');
+  var r = $('fcRoute'); r.hidden = !has;
+  if (has && cur) {
+    var near = fcNear(routeLL(cur.ida).concat(routeLL(cur.volta)));
+    r.textContent = 'A até ' + FC_NEAR + ' m desta rota: ' + fcPhrase(near) + '.' + (days >= 7 ? ' Os dados têm ' + days + ' dias; toque em Atualizar.' : '');
+    r.dataset.hot = near.some(function (it) { return Date.now() - it[2] <= 30 * 864e5; }) ? '1' : '';
+  }
+}
+function wireFc() {
+  if (!fcOk) return;
+  fcLoad(); $('fcBlock').hidden = false;
+  map.createPane('fcPane').style.zIndex = 620; fcLayer = L.layerGroup().addTo(map);
+  var form = $('fcForm');
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault(); if (fcBusy) return;
+    var email = $('fcEmail').value.trim(), pass = $('fcPass').value; if (!email || !pass) return;
+    fcBusy = true; $('fcGo').disabled = true;
+    fcFetchAll(email, pass, fcMsg).then(function (items) {
+      fc.items = items; fc.ts = Date.now(); fcSave(); $('fcPass').value = ''; delete form.dataset.open;
+      fcMsg(items.length ? '' : 'O Fogo Cruzado não tem nenhum registro dentro da área do mapa nos últimos 12 meses.');
+    }).catch(function (e) {
+      fcMsg(e.status === 401 || e.status === 403 || /unauthor/i.test(e.message) ? 'O Fogo Cruzado não aceitou esse e-mail e senha. Confira os dois; a conta é a criada no site deles.'
+        : e instanceof TypeError ? 'Não consegui falar com o Fogo Cruzado. Veja se há sinal e tente de novo.'
+          : 'A busca no Fogo Cruzado falhou (' + e.message + '). Os dados anteriores foram mantidos.');
+    }).then(function () { fcBusy = false; $('fcGo').disabled = false; fcDraw(); fcRender(); if (selEdge >= 0 && !$('sheet').hidden) fillSheet(selEdge); });
+  });
+  $('fcUpdate').addEventListener('click', function () { form.dataset.open = '1'; form.hidden = false; ($('fcEmail').value ? $('fcPass') : $('fcEmail')).focus(); });
+  $('fcShow').addEventListener('click', function () { fc.show = !fc.show; fcSave(); fcDraw(); fcRender(); });
+  $('fcClear').addEventListener('click', function () { fc = { ts: 0, show: true, items: [] }; try { localStorage.removeItem(FC_KEY); } catch (e) { } delete form.dataset.open; fcMsg(''); fcDraw(); fcRender(); });
+  fcDraw();
+}
 function afterAdopt() {
   applyMarks(); drawMarks(); resolvePoints(); syncInputs(); render(); queueStrip(); setSave();
 }
@@ -778,7 +909,7 @@ function start(hotData) {
     prepare(recs);
     dist = new Float64Array(NN); prevE = new Int32Array(NN); Rw1 = new Float32Array(NE); Rw2 = new Float32Array(NE); costW = new Float32Array(NE); compW = new Float32Array(NE * 4);
     $('osmDate').textContent = 'cópia de ' + D.meta.osm_date.split('-').reverse().join('/'); $('litCov').textContent = String(Math.round(D.meta.light_cov || D.meta.lit_cov));
-    initMap(); wire(); applyMarks(); drawMarks(); resolvePoints(); syncInputs();
+    initMap(); wire(); wireFc(); applyMarks(); drawMarks(); resolvePoints(); syncInputs();
     ready = true; lastNowBucket = Math.floor(rioToday().min / 5);
     render(); buildStrip(); fitRoute(); setSave();
     $('loading').hidden = true;

@@ -158,6 +158,17 @@ details ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px
 details p{margin:0 0 8px}
 select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 
+.fcform{display:flex;flex-direction:column;gap:8px}
+.fcform[hidden]{display:none}
+.fcform input{width:100%;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.fcform input::placeholder{color:var(--ink-2)}
+.fcform .btn{align-self:flex-start}
+.fcroute{margin:0;font-size:13.5px;border-left:3px solid #ff4fd8;padding:2px 0 2px 9px}
+.fcroute[data-hot="1"]{font-weight:600}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.5)}
+.leaflet-popup-content{margin:9px 11px;font-size:12.5px;line-height:1.35}
+.fcpop small{color:var(--ink-2)}
+.leaflet-container a.leaflet-popup-close-button{color:var(--ink-2)}
 /* mapa: legenda, ficha do trecho, modo pintar */
 .legend{position:absolute;left:10px;bottom:10px;z-index:500;background:rgba(21,27,34,.92);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:11.5px;display:flex;flex-direction:column;gap:3px;pointer-events:none}
 .legend div{display:flex;align-items:center;gap:7px}
@@ -181,7 +192,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
 .sheet label.chk{font-size:12.5px;color:var(--ink-2);display:flex;gap:6px;align-items:center}
 @media (max-width:820px){
   .sheet{position:fixed;left:8px;right:8px;top:auto;bottom:8px;width:auto;max-width:none;max-height:50%}
-  .legend{font-size:10.5px;padding:4px 7px;flex-direction:row;flex-wrap:wrap;gap:2px 9px;max-width:calc(100% - 64px)}
+  .legend{font-size:10.5px;padding:4px 7px;flex-direction:row;flex-wrap:wrap;gap:2px 9px;max-width:calc(100% - 64px);bottom:44px}
   .legend .t{display:none}
   .legend i{width:12px}
 }
@@ -274,6 +285,24 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
       <ul class="spots" id="spots"></ul>
     </section>
 
+    <section class="block" id="fcBlock" aria-labelledby="h-fc" hidden>
+      <h2 id="h-fc">Tiroteios registrados <small id="fcSub"></small></h2>
+      <p class="fcroute" id="fcRoute" role="status" hidden></p>
+      <p class="hint">O <b>Fogo Cruzado</b> registra tiroteios com data e local. Com uma conta gratuita de lá, o app busca os registros dos últimos 12 meses e mostra os que ficam perto da sua rota. <a href="https://api.fogocruzado.org.br/sign-up" target="_blank" rel="noopener">Criar a conta</a></p>
+      <form class="fcform" id="fcForm">
+        <input id="fcEmail" type="email" name="username" autocomplete="username" placeholder="E-mail da conta do Fogo Cruzado" aria-label="E-mail da conta do Fogo Cruzado" required>
+        <input id="fcPass" type="password" name="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha da conta do Fogo Cruzado" required>
+        <button class="btn" id="fcGo" type="submit">Entrar e buscar</button>
+      </form>
+      <div class="row" id="fcActions" hidden>
+        <button class="btn" id="fcShow" type="button" aria-pressed="true">Mostrar no mapa</button>
+        <button class="btn" id="fcUpdate" type="button">Atualizar</button>
+        <button class="btn ghost" id="fcClear" type="button">Apagar</button>
+      </div>
+      <p class="hint" id="fcMsg" role="status" hidden></p>
+      <p class="hint">E-mail e senha vão direto do seu aparelho para o Fogo Cruzado e não ficam guardados. O app pede os registros da cidade inteira, sem dizer onde você está. Os tiroteios não mudam a nota de exposição; aparecem como aviso.</p>
+    </section>
+
     <section class="block" aria-labelledby="h-marcas">
       <h2 id="h-marcas">Suas marcações <small id="marksN"></small></h2>
       <p class="hint">O que você conhece do bairro vale mais que qualquer estimativa. Escolha um pincel e toque nos trechos no mapa.</p>
@@ -326,6 +355,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
       <div><i style="height:5px;background:var(--lv3)"></i>muito alta</div>
       <div><i style="height:7px;background:var(--accent);opacity:.7"></i>ida</div>
       <div><i style="height:4px;background:var(--accent-2)"></i>volta</div>
+      <div id="legFc" hidden><i style="width:9px;height:9px;border-radius:50%;background:#ff4fd8;border:1px solid #fff"></i>tiroteio</div>
     </div>
     <div class="sheet" id="sheet" hidden role="dialog" aria-labelledby="shName">
       <button class="x" id="shClose" type="button" aria-label="Fechar">×</button>
