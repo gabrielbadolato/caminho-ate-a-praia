@@ -3,4 +3,6 @@ tools/osm.pkl
 tools/cnefe_rio.zip
 tools/cnefe_area.csv
 tools/mapillary_area.csv
+tools/chamados1746_area.csv
+tools/coleta_*.zip
 __pycache__/

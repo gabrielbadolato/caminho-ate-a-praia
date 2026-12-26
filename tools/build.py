@@ -279,6 +279,24 @@ def ml_of(ls):
             if q.distance(fp[i])<=20: ok=True; yr=max(yr,fy[i])
         hit+=ok
     return nl,hit/(k+1),yr
+# ---------- pedidos de reparo de iluminação do 1746 por quadrado de 100 m, se chamados1746_area.csv existir (ver chamados1746.py)
+C17=None
+if os.path.exists('chamados1746_area.csv'):
+    from shapely.geometry import box
+    c_box=[]; c_n=[]; c_p=[]; c_last=''
+    for r in csv.DictReader(open('chamados1746_area.csv',encoding='utf-8')):
+        x,y=xy(float(r['lat']),float(r['lon']))
+        c_box.append(box(x-50,y-50,x+50,y+50)); c_n.append(min(int(r['n12']),30)); c_p.append(int(r['pend'])); c_last=r['ultimo_dia']
+    C17=(STRtree(c_box),c_box,c_n,c_p)
+    print('1746 quadrados com pedido de iluminação',len(c_box),'até',c_last)
+def c17_of(ls):
+    # (pedidos em 12 meses, média dos quadrados por onde o trecho passa, pesada pelo comprimento; maior número de pedidos sem conserto)
+    t,bx,cn,cp=C17; s=0.0; pd=0
+    for i in t.query(ls):
+        l=ls.intersection(bx[i]).length
+        if l>0: s+=cn[i]*l
+        if l>=10: pd=max(pd,cp[i])
+    return s/max(ls.length,1),pd
 CN_COLS=[('dom',40),('port',45),('shop',45),('food',45),('c24',45),('gym',45),('sch',60),('obra',40),('lot',40),('dead',40)]
 
 # ---------- names
@@ -322,6 +340,7 @@ for p in pieces:
     if CN is not None:
         for cat,rad in CN_COLS: p['cn_'+cat]=cn_sum(cat,ls,rad)
     if ML is not None: p['ml_n'],p['ml_cov'],p['ml_yr']=ml_of(ls)
+    if C17 is not None: p['c17_n'],p['c17_p']=c17_of(ls)
 # label sequence along street
 byname=collections.defaultdict(list)
 for i,p in enumerate(pieces):
@@ -351,6 +370,16 @@ if ML is not None:
     for pt in ML[1][::5]:
         c=tr.query(pt.buffer(80)); alld.append(min((pieces[i]['ls'].distance(pt) for i in c),default=999))
     alld.sort(); print('  distancia poste->via mais proxima: mediana %.1f m, p90 %.1f m, sem via a 80 m %.0f%%'%(alld[len(alld)//2],alld[int(len(alld)*.9)],100*sum(1 for x in alld if x>=999)/len(alld)))
+if C17 is not None:
+    w=[p for p in pieces if p['c17_n']>0]; v=sorted(p['c17_n'] for p in w)
+    print('1746: trechos com pedido %d de %d; por trecho: mediana %.1f p75 %.1f p90 %.1f max %.1f; com pedido sem conserto %d'%(len(w),len(pieces),v[len(v)//2],v[int(len(v)*.75)],v[int(len(v)*.9)],v[-1],sum(1 for p in pieces if p['c17_p'])))
+    for lab,f in(('OSM iluminada',lambda p:p['lit']==1),('OSM sem luz',lambda p:p['lit']==0),('Mapillary com poste',lambda p:p['lit']<0 and ML is not None and p['ml_cov']>=.7 and p['ml_n']>0),('Mapillary sem poste',lambda p:p['lit']<0 and ML is not None and p['ml_cov']>=.7 and p['ml_n']==0),('sem dado de luz',lambda p:p['lit']<0 and (ML is None or p['ml_cov']<.7))):
+        s=[p for p in pieces if f(p)]
+        if s: print('   %-20s trechos %5d com pedido %3.0f%% média %.1f'%(lab,len(s),100*sum(1 for p in s if p['c17_n']>0)/len(s),sum(p['c17_n'] for p in s)/len(s)))
+    if CN is not None:
+        import statistics
+        a=[p['c17_n'] for p in pieces]; d=[min(p['cn_dom'],400) for p in pieces]
+        print('   correlação pedidos x moradias por trecho: %.2f'%statistics.correlation(a,d))
 litlen=sum(p['len'] for p in pieces if p['lit']>=0); print('lit coverage by length %.1f%%'%(100*litlen/sum(p['len'] for p in pieces)))
 
 # ---------- output
@@ -372,7 +401,7 @@ def polys_out(geom,simp=2.0,minarea=150):
                 res.append([ring(gg.exterior.coords)]+[ring(r.coords) for r in gg.interiors if Polygon(r).area>400])
     return res
 out=[]
-out.append({"k":"meta","bbox":[S,W,N,E],"kx":KX,"ky":KY,"n_nodes":len(gnodes),"n_edges":len(pieces),"osm_date":"2026-12-25","lit_cov":round(100*litlen/sum(p['len'] for p in pieces),1),"cnefe":CN is not None,"mapillary":ML is not None,
+out.append({"k":"meta","bbox":[S,W,N,E],"kx":KX,"ky":KY,"n_nodes":len(gnodes),"n_edges":len(pieces),"osm_date":"2026-12-25","lit_cov":round(100*litlen/sum(p['len'] for p in pieces),1),"cnefe":CN is not None,"mapillary":ML is not None,"c1746":c_last if C17 is not None else "",
     "light_cov":round(100*sum(p['len'] for p in pieces if p['lit']>=0 or (ML is not None and p['ml_cov']>=0.7))/sum(p['len'] for p in pieces),1)})
 nd=[]; 
 for la,lo in gnodes: nd+=list(q(la,lo))
@@ -392,6 +421,8 @@ for p in pieces:
     for k in('shop','food','c24','gym','sch'): cols[k].append(round(min(p[k],9)*2)/2 if p[k]%1 else int(min(p[k],9)))
     cols['gate'].append(min(p['gate'],6)); cols['bus'].append(min(p['bus'],4)); cols['bld'].append(min(p['bld'],20)); cols['apt'].append(min(p['apt'],8))
     for k in('vac','wat','park'): cols[k].append(round(p[k]*10))
+    if C17 is not None:
+        cols['l12'].append(round(p['c17_n']*2)/2); cols['lpd'].append(min(p['c17_p'],9))
     if ML is not None:
         cols['mln'].append(min(p['ml_n'],15)); cols['mlc'].append(round(p['ml_cov']*10))
     if CN is not None:

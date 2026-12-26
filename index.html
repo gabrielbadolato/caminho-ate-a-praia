@@ -332,13 +332,13 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
       <p>Cada trecho de rua recebe uma nota de 0 a 100 para o horário escolhido. Ela junta quatro coisas:</p>
       <ul>
         <li><b>Deserto:</b> pouca gente morando no trecho, pouco comércio aberto naquela hora, poucos prédios com portaria, pouco movimento esperado para o tipo de via, beira de mato, terreno baldio, obra ou canal.</li>
-        <li><b>Escuro:</b> só conta depois do pôr do sol, calculado para a data. Usa a iluminação mapeada quando existe; sem ela, os postes de luz vistos em fotos de rua; sem foto, estima pelo tipo de via.</li>
+        <li><b>Escuro:</b> só conta depois do pôr do sol, calculado para a data. Usa a iluminação mapeada quando existe; sem ela, os postes de luz vistos em fotos de rua; sem foto, estima pelo tipo de via. Quarteirão com muitos pedidos de reparo de iluminação no último ano, ou com pedido ainda sem conserto, conta como mais escuro.</li>
         <li><b>Moto:</b> rua aberta a veículos e com pouca gente por perto.</li>
         <li><b>Ponto de emboscada:</b> passarela, túnel, escadaria, trilha.</li>
       </ul>
       <p>A rota troca distância por exposição: aceita andar mais para passar por trechos de nota menor.</p>
-      <p><b>De onde vêm os dados.</b> As ruas são do OpenStreetMap (<span id="osmDate"></span>). As moradias, os estabelecimentos, as obras e os terrenos vêm do cadastro de endereços do Censo 2022, do IBGE. Os postes de luz são os que o Mapillary detectou em fotos de rua.</p>
-      <p><b>Limites.</b> Não há dado público de crime rua a rua no Rio, então nada aqui é estatística de ocorrência. O Censo é de 2022 e não diz horário de funcionamento: comércio que abriu, fechou ou só funciona de dia pode estar errado. Há dado de iluminação em <span id="litCov"></span>% das vias; no resto ela é estimada. Poste detectado em foto não garante lâmpada acesa, e boa parte das fotos é de 2024 ou antes. Use suas marcações para corrigir. A rota sai menos exposta, não segura.</p>
+      <p><b>De onde vêm os dados.</b> As ruas são do OpenStreetMap (<span id="osmDate"></span>). As moradias, os estabelecimentos, as obras e os terrenos vêm do cadastro de endereços do Censo 2022, do IBGE. Os postes de luz são os que o Mapillary detectou em fotos de rua. Os pedidos de reparo de iluminação são os feitos à Central 1746 da Prefeitura até <span id="c1746"></span>, somados por quarteirão de 100 m pelo projeto aberto Mapa 1746.</p>
+      <p><b>Limites.</b> Não há dado público de crime rua a rua no Rio, então nada aqui é estatística de ocorrência. O Censo é de 2022 e não diz horário de funcionamento: comércio que abriu, fechou ou só funciona de dia pode estar errado. Há dado de iluminação em <span id="litCov"></span>% das vias; no resto ela é estimada. Poste detectado em foto não garante lâmpada acesa, e boa parte das fotos é de 2024 ou antes. Os pedidos de reparo cobrem toda a iluminação pública (lâmpada apagada é o mais comum, mas há outros) e são uma cópia de uma data: lâmpada que apagou depois não aparece. Use suas marcações para corrigir. A rota sai menos exposta, não segura.</p>
     </details>
   </aside>
 

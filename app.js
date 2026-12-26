@@ -167,7 +167,7 @@ function prepare(recs) {
   HAS_CN = !!D.meta.cnefe;
   // postes de luz detectados em fotos de rua (Mapillary): quantidade por trecho e quanto do trecho foi fotografado (0 a 10)
   HAS_ML = !!D.meta.mapillary;
-  ['mln', 'mlc'].forEach(function (k) { F[k] = D['e_' + k] ? Float32Array.from(D['e_' + k]) : new Float32Array(NE); });
+  ['mln', 'mlc', 'l12', 'lpd'].forEach(function (k) { F[k] = D['e_' + k] ? Float32Array.from(D['e_' + k]) : new Float32Array(NE); });
   ['cdom', 'cport', 'cshop', 'cfood', 'cc24', 'cgym', 'csch', 'cobra', 'clot', 'cdead'].forEach(function (k) { F[k] = D['e_' + k] ? Float32Array.from(D['e_' + k]) : new Float32Array(NE); });
   NAMES = D.names;
   EGM = new Array(NE); ELL = new Array(NE); EBB = new Float64Array(NE * 4);
@@ -281,6 +281,12 @@ function computeR(ctx, out, comp) {
     var dark = ELIT[e] === 1 ? 0.12 : ELIT[e] === 0 ? 1
       : F.mlc[e] >= 7 ? 0.85 - 0.7 * Math.min(1, lampDens(e) / 4)
         : (orla ? Math.min(0.3, DARKCLS[c]) : DARKCLS[c]);
+    // pedidos de reparo de iluminação (1746): quem pede reparo tem luminária por perto, mas ela falha.
+    // l12 = pedidos em 12 meses no quarteirão; lpd = pedidos dos últimos 6 meses ainda sem conserto
+    if (ELIT[e] !== 0 && (F.l12[e] > 0 || F.lpd[e] > 0)) {
+      if (ELIT[e] !== 1) dark = Math.min(dark, 0.45);
+      dark += (1 - dark) * Math.min(0.5, 0.3 * (1 - Math.exp(-F.l12[e] / 8)) + 0.3 * Math.min(1, F.lpd[e] / 2));
+    }
     if (fl & 4) dark = Math.min(1, dark + 0.15);
     var Dk = night * dark;
     var Mo = MOTOCLS[c] > 0 ? MOTOCLS[c] * (0.3 + 0.7 * (1 - A)) * dayM : 0.15 * (1 - A) * dayM;
@@ -427,7 +433,7 @@ function queueRepaint() { if (repaintQ) return; repaintQ = requestAnimationFrame
 function initMap() {
   var S = bbox[0], W = bbox[1], N = bbox[2], E = bbox[3];
   map = L.map('map', { minZoom: 13, maxZoom: 18, zoomControl: false, maxBounds: [[S - 0.01, W - 0.01], [N + 0.01, E + 0.01]], maxBoundsViscosity: 0.9, attributionControl: true });
-  map.attributionControl.setPrefix(false).addAttribution('Ruas: © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a> · Endereços: IBGE, Censo 2022 · Postes: © <a href="https://www.mapillary.com">Mapillary</a>');
+  map.attributionControl.setPrefix(false).addAttribution('Ruas: © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a> · Endereços: IBGE, Censo 2022 · Postes: © <a href="https://www.mapillary.com">Mapillary</a> · Reparos: 1746, Prefeitura do Rio');
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   map.createPane('base').style.zIndex = 100; map.createPane('halo').style.zIndex = 150;
   var Grid = L.GridLayer.extend({ createTile: function (co) { var cv = document.createElement('canvas'); this.options.draw(cv, co); return cv; } });
@@ -611,6 +617,8 @@ function fillSheet(e) {
   add('Iluminação: ' + (ELIT[e] === 1 ? 'mapeada como iluminada' : ELIT[e] === 0 ? 'mapeada como sem luz'
     : F.mlc[e] >= 7 ? (F.mln[e] ? 'postes de luz vistos em fotos de rua: ' + F.mln[e] + (F.mln[e] >= 15 ? ' ou mais' : '') : 'rua fotografada, nenhum poste de luz detectado')
       : 'sem dado, estimada pelo tipo de via'));
+  if (F.l12[e] > 0 || F.lpd[e] > 0) add('Pedidos de reparo de iluminação no quarteirão (1746), em 12 meses: ' + Math.max(1, Math.round(F.l12[e]))
+    + (F.lpd[e] ? ' · ' + F.lpd[e] + (F.lpd[e] >= 9 ? ' ou mais' : '') + ' sem conserto nos últimos 6 meses' : ''));
   var com = Math.max(F.shop[e], F.cshop[e]) + Math.max(F.food[e], F.cfood[e]) + Math.max(F.c24[e], F.cc24[e]) + Math.max(F.gym[e], F.cgym[e]);
   add(com ? 'Comércio e serviços por perto: ' + Math.round(com) : 'Nenhum comércio registrado por perto');
   if (HAS_CN) add(F.cdom[e] ? 'Moradias por perto (Censo 2022): ' + (F.cdom[e] >= 400 ? '400 ou mais' : F.cdom[e]) : 'Nenhuma moradia registrada por perto');
@@ -909,6 +917,7 @@ function start(hotData) {
     prepare(recs);
     dist = new Float64Array(NN); prevE = new Int32Array(NN); Rw1 = new Float32Array(NE); Rw2 = new Float32Array(NE); costW = new Float32Array(NE); compW = new Float32Array(NE * 4);
     $('osmDate').textContent = 'cópia de ' + D.meta.osm_date.split('-').reverse().join('/'); $('litCov').textContent = String(Math.round(D.meta.light_cov || D.meta.lit_cov));
+    $('c1746').textContent = D.meta.c1746 ? D.meta.c1746.split('-').reverse().join('/') : 'data não informada';
     initMap(); wire(); wireFc(); applyMarks(); drawMarks(); resolvePoints(); syncInputs();
     ready = true; lastNowBucket = Math.floor(rioToday().min / 5);
     render(); buildStrip(); fitRoute(); setSave();
