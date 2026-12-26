@@ -627,7 +627,7 @@ function fillSheet(e) {
   var x = []; if (F.vac[e] >= 3) x.push('beira de mato ou terreno vazio'); if (F.clot[e]) x.push('terreno baldio registrado'); if (F.cobra[e]) x.push('obra ou reforma por perto'); if (F.cdead[e] >= 2) x.push('imóveis vagos ou fechados'); if (F.wat[e] >= 3) x.push('beira de canal ou lagoa'); if (F.park[e] >= 3) x.push('ao lado de praça ou parque');
   if (fl & 1) x.push('passarela ou ponte'); if (fl & 2) x.push('túnel'); if (fl & 4) x.push('sem calçamento'); if (fl & 8) x.push('orla'); if (fl & 16) x.push('polícia a menos de 250 m');
   if (x.length) add(x.join(' · ').replace(/^./, function (ch) { return ch.toUpperCase(); }));
-  if (fcOk && fc.ts) add('Tiroteios registrados a até ' + FC_NEAR + ' m (Fogo Cruzado): ' + fcPhrase(fcNear(ELL[e])));
+  if (fc.ts) add('Tiroteios registrados a até ' + FC_NEAR + ' m (Fogo Cruzado): ' + fcPhrase(fcNear(ELL[e])));
   var mk = markOf[e]; if (mk) add('Sua marcação: ' + (mk === 1 ? 'evitar sempre' : mk === 2 ? 'evitar à noite' : 'confio'));
   Array.prototype.forEach.call($('shMarks').children, function (b) { b.classList.toggle('on', 'ANT'[mk - 1] === b.dataset.b); });
 }
@@ -668,16 +668,27 @@ function showMe(pos) {
 }
 function hideMe() { if (meMarker) { meMarker.remove(); meCircle.remove(); meMarker = meCircle = null; } }
 // ---------------------------------------------------------------- tiroteios (Fogo Cruzado)
-// Só no site próprio: o aparelho entra na conta do usuário no Fogo Cruzado, pede os registros da cidade inteira
-// (assim o serviço não fica sabendo de que rua se trata) e guarda só os que caem na área do mapa.
-// A senha não é guardada. Os registros não entram na nota; aparecem como aviso.
+// O data.json traz uma cópia dos registros da área (D.fc). No site próprio dá para atualizar: o aparelho entra na
+// conta do usuário no Fogo Cruzado, pede os registros da cidade inteira (assim o serviço não fica sabendo de que
+// rua se trata) e guarda só os que caem na área do mapa. A senha não é guardada.
+// Os registros não entram na nota; aparecem como aviso. O local é aproximado.
 var fcOk = !window.claude && window.top === window.self;
 var FC_API = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('fcapi')) || 'https://api-service.fogocruzado.org.br/api/v2';
 var FC_KEY = 'olho-na-rua-fc-v1', FC_NEAR = 250, FC_DAYS = 365;
-var fc = { ts: 0, show: true, items: [] };      // items: [lat, lon, ms, marcas (1 ação policial, 2 com vítima), motivo]
-var fcLayer = null, fcBusy = false;
-function fcLoad() { try { var o = JSON.parse(localStorage.getItem(FC_KEY)); if (o && Array.isArray(o.items)) fc = { ts: +o.ts || 0, show: o.show !== false, items: o.items }; } catch (e) { } }
-function fcSave() { try { localStorage.setItem(FC_KEY, JSON.stringify(fc)); } catch (e) { } }
+var fc = { ts: 0, show: true, own: false, items: [] };      // items: [lat, lon, ms, marcas (1 ação policial, 2 com vítima), motivo]
+var fcBase = { ts: 0, items: [] }, fcLayer = null, fcBusy = false;
+function fcUseBase() { fc.ts = fcBase.ts; fc.items = fcBase.items; fc.own = false; }
+function fcLoad() {
+  if (Array.isArray(D.fc) && D.meta.fc_date) fcBase = { ts: Date.parse(D.meta.fc_date + 'T23:59:59-03:00'), items: D.fc };
+  fcUseBase();
+  if (!fcOk) return;
+  try {
+    var o = JSON.parse(localStorage.getItem(FC_KEY)); if (!o) return;
+    fc.show = o.show !== false;
+    if (Array.isArray(o.items) && +o.ts > fcBase.ts) { fc.ts = +o.ts; fc.items = o.items; fc.own = true; }
+  } catch (e) { }
+}
+function fcSave() { if (!fcOk) return; try { localStorage.setItem(FC_KEY, JSON.stringify(fc.own ? { ts: fc.ts, show: fc.show, items: fc.items } : { ts: 0, show: fc.show, items: [] })); } catch (e) { } }
 function fcMsg(t) { var m = $('fcMsg'); m.textContent = t || ''; m.hidden = !t; }
 function dmy(ms, withYear) { var d = new Date(ms + TZ * 3600e3), p = function (n) { return (n < 10 ? '0' : '') + n; }; return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + (withYear ? '/' + d.getUTCFullYear() : ''); }
 function ymd(ms) { var d = new Date(ms + TZ * 3600e3), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()); }
@@ -689,12 +700,12 @@ function fcCall(path, token, body) {
 }
 function fcList(j) { return j && Array.isArray(j.data) ? j.data : Array.isArray(j) ? j : []; }
 function fcFetchAll(email, pass, progress) {
-  var token, idState, idCity, got = [], take = 100, now = Date.now();
-  var wins = [[now - FC_DAYS * 864e5, now - 183 * 864e5], [now - 182 * 864e5, now]];
-  function page(w, p) {
-    var q = '/occurrences?order=DESC&page=' + p + '&take=' + take + '&idState=' + idState + '&idCities=' + idCity + '&initialdate=' + ymd(wins[w][0]) + '&finaldate=' + ymd(wins[w][1]);
+  var token, idState, idCity, got = [], take = 200, now = Date.now();
+  function page(p) {
+    // mesmos parâmetros que a página de busca do próprio Fogo Cruzado usa
+    var q = '/occurrences?initialdate=' + ymd(now - FC_DAYS * 864e5) + '&finaldate=' + ymd(now) + '&idState=' + idState + '&idCities[]=' + idCity + '&typeOccurrence=all&page=' + p + '&take=' + take;
     return fcCall(q, token).catch(function (e) {
-      if (e.status === 400 && take > 20 && p === 1) { take = 20; return page(w, 1).then(function () { return null; }); }
+      if (e.status === 400 && take > 50 && p === 1) { take = 50; return page(1).then(function () { return null; }); }
       throw e;
     }).then(function (j) {
       if (!j) return null;
@@ -705,8 +716,8 @@ function fcFetchAll(email, pass, progress) {
         got.push([+la.toFixed(5), +lo.toFixed(5), ms, (o.policeAction ? 1 : 0) | (o.victims && o.victims.length ? 2 : 0), why ? String(why).slice(0, 60) : '']);
       });
       var pm = j.pageMeta || {}, pages = pm.pageCount || p;
-      progress('Buscando registros… parte ' + (w + 1) + ' de 2, página ' + p + ' de ' + pages);
-      if (pm.hasNextPage && p < 200) return page(w, p + 1);
+      progress('Buscando registros… página ' + p + ' de ' + pages);
+      if (pm.hasNextPage && p < 100) return new Promise(function (ok) { setTimeout(ok, 700); }).then(function () { return page(p + 1); });
       return null;
     });
   }
@@ -717,15 +728,12 @@ function fcFetchAll(email, pass, progress) {
   }).then(function (j) {
     var s = fcList(j).filter(function (x) { return norm(String(x.name || '')) === 'rio de janeiro'; })[0];
     if (!s) throw new Error('não achei o estado do Rio na lista do serviço'); idState = s.id;
-    return fcCall('/cities?stateId=' + idState + '&cityName=' + encodeURIComponent('RIO DE JANEIRO'), token).catch(function () { return fcCall('/cities?stateId=' + idState, token); });
+    return fcCall('/cities?stateId=' + idState, token);
   }).then(function (j) {
-    var pick = function (l) { return l.filter(function (x) { return norm(String(x.name || '')) === 'rio de janeiro'; })[0]; };
-    var c = pick(fcList(j)); if (c) return c;
-    return fcCall('/cities?stateId=' + idState, token).then(function (j2) { return pick(fcList(j2)); });
-  }).then(function (c) {
+    var c = fcList(j).filter(function (x) { return norm(String(x.name || '')) === 'rio de janeiro'; })[0];
     if (!c) throw new Error('não achei a cidade do Rio na lista do serviço'); idCity = c.id;
-    return page(0, 1);
-  }).then(function () { return page(1, 1); }).then(function () {
+    return page(1);
+  }).then(function () {
     var seen = {}; return got.filter(function (g) { var k = g[0] + ',' + g[1] + ',' + g[2]; if (seen[k]) return false; seen[k] = 1; return true; }).sort(function (a, b) { return b[2] - a[2]; });
   });
 }
@@ -742,7 +750,6 @@ function distToLine(la, lo, line) {
   return best;
 }
 function fcNear(line) { return fc.items.filter(function (it) { return distToLine(it[0], it[1], line) <= FC_NEAR; }); }
-function fcWhen(ms) { var d = new Date(ms + TZ * 3600e3); return dmy(ms, true) + ' às ' + hhmm(d.getUTCHours() * 60 + d.getUTCMinutes()); }
 function fcPhrase(list) {
   if (!list.length) return 'nenhum nos últimos 12 meses';
   var n30 = list.filter(function (it) { return Date.now() - it[2] <= 30 * 864e5; }).length;
@@ -755,47 +762,49 @@ function fcDraw() {
   fc.items.forEach(function (it) {
     var age = (Date.now() - it[2]) / 864e5;
     var m = L.circleMarker([it[0], it[1]], { pane: 'fcPane', radius: 6, color: '#fff', weight: 1.5, fillColor: '#ff4fd8', fillOpacity: age <= 30 ? 1 : age <= 90 ? 0.7 : 0.4, opacity: age <= 90 ? 1 : 0.6, bubblingMouseEvents: false });
-    var box = el('div', 'fcpop'); box.appendChild(el('b', null, 'Tiroteio registrado')); box.appendChild(el('div', null, fcWhen(it[2])));
+    var box = el('div', 'fcpop'); box.appendChild(el('b', null, 'Tiroteio registrado')); box.appendChild(el('div', null, 'em ' + dmy(it[2], true)));
     var x = []; if (it[4]) x.push(it[4]); if ((it[3] & 1) && norm(it[4]) !== 'acao policial') x.push('ação policial'); if (it[3] & 2) x.push('com vítima');
-    if (x.length) box.appendChild(el('div', null, x.join(' · '))); box.appendChild(el('small', null, 'Fonte: Fogo Cruzado'));
+    if (x.length) box.appendChild(el('div', null, x.join(' · '))); box.appendChild(el('small', null, 'Local aproximado. Fonte: Fogo Cruzado'));
     m.bindPopup(box, { maxWidth: 220 }); m.addTo(fcLayer);
   });
 }
 function fcRender() {
-  if (!fcOk || !ready) return;
-  var has = !!fc.ts, days = has ? Math.floor((Date.now() - fc.ts) / 864e5) : 0;
-  $('fcSub').textContent = has ? fc.items.length + ' na área · atualizado em ' + dmy(fc.ts) : '';
-  $('fcActions').hidden = !has; if (has && !fcBusy && !$('fcForm').dataset.open) $('fcForm').hidden = true; if (!has) $('fcForm').hidden = false;
+  if (!fcLayer || !ready) return;
+  var has = !!fc.ts, days = has ? Math.floor((Date.now() - fc.ts) / 864e5) : 0, form = $('fcForm');
+  $('fcSub').textContent = has ? fc.items.length + ' na área · ' + (fc.own ? 'atualizado em ' + dmy(fc.ts) : 'registros até ' + dmy(fc.ts, true)) : '';
+  $('fcActions').hidden = !has; $('fcUpdate').hidden = !fcOk; $('fcClear').hidden = !fc.own; $('fcAcct').hidden = !fcOk;
+  form.hidden = !fcOk || (has && !fcBusy && !form.dataset.open);
   $('fcShow').setAttribute('aria-pressed', fc.show ? 'true' : 'false');
   var r = $('fcRoute'); r.hidden = !has;
   if (has && cur) {
     var near = fcNear(routeLL(cur.ida).concat(routeLL(cur.volta)));
-    r.textContent = 'A até ' + FC_NEAR + ' m desta rota: ' + fcPhrase(near) + '.' + (days >= 7 ? ' Os dados têm ' + days + ' dias; toque em Atualizar.' : '');
+    r.textContent = 'A até ' + FC_NEAR + ' m desta rota: ' + fcPhrase(near) + '.' + (days >= 14 ? ' Os registros têm ' + days + ' dias' + (fcOk ? '; toque em Atualizar.' : '.') : '');
     r.dataset.hot = near.some(function (it) { return Date.now() - it[2] <= 30 * 864e5; }) ? '1' : '';
   }
 }
 function wireFc() {
-  if (!fcOk) return;
-  fcLoad(); $('fcBlock').hidden = false;
+  fcLoad(); if (!fc.ts && !fcOk) return;
+  $('fcBlock').hidden = false;
   map.createPane('fcPane').style.zIndex = 620; fcLayer = L.layerGroup().addTo(map);
   var form = $('fcForm');
+  $('fcShow').addEventListener('click', function () { fc.show = !fc.show; fcSave(); fcDraw(); fcRender(); });
+  fcDraw(); if (!fcOk) return;
   form.addEventListener('submit', function (ev) {
     ev.preventDefault(); if (fcBusy) return;
     var email = $('fcEmail').value.trim(), pass = $('fcPass').value; if (!email || !pass) return;
     fcBusy = true; $('fcGo').disabled = true;
     fcFetchAll(email, pass, fcMsg).then(function (items) {
-      fc.items = items; fc.ts = Date.now(); fcSave(); $('fcPass').value = ''; delete form.dataset.open;
+      fc.items = items; fc.ts = Date.now(); fc.own = true; fcSave(); $('fcPass').value = ''; delete form.dataset.open;
       fcMsg(items.length ? '' : 'O Fogo Cruzado não tem nenhum registro dentro da área do mapa nos últimos 12 meses.');
     }).catch(function (e) {
       fcMsg(e.status === 401 || e.status === 403 || /unauthor/i.test(e.message) ? 'O Fogo Cruzado não aceitou esse e-mail e senha. Confira os dois; a conta é a criada no site deles.'
-        : e instanceof TypeError ? 'Não consegui falar com o Fogo Cruzado. Veja se há sinal e tente de novo.'
-          : 'A busca no Fogo Cruzado falhou (' + e.message + '). Os dados anteriores foram mantidos.');
+        : e.status === 429 ? 'O Fogo Cruzado pediu para esperar um pouco. Tente de novo em alguns minutos; os registros anteriores foram mantidos.'
+          : e instanceof TypeError ? 'Não consegui falar com o Fogo Cruzado. Veja se há sinal e tente de novo.'
+            : 'A busca no Fogo Cruzado falhou (' + e.message + '). Os registros anteriores foram mantidos.');
     }).then(function () { fcBusy = false; $('fcGo').disabled = false; fcDraw(); fcRender(); if (selEdge >= 0 && !$('sheet').hidden) fillSheet(selEdge); });
   });
   $('fcUpdate').addEventListener('click', function () { form.dataset.open = '1'; form.hidden = false; ($('fcEmail').value ? $('fcPass') : $('fcEmail')).focus(); });
-  $('fcShow').addEventListener('click', function () { fc.show = !fc.show; fcSave(); fcDraw(); fcRender(); });
-  $('fcClear').addEventListener('click', function () { fc = { ts: 0, show: true, items: [] }; try { localStorage.removeItem(FC_KEY); } catch (e) { } delete form.dataset.open; fcMsg(''); fcDraw(); fcRender(); });
-  fcDraw();
+  $('fcClear').addEventListener('click', function () { fcUseBase(); fcSave(); delete form.dataset.open; fcMsg(''); fcDraw(); fcRender(); });
 }
 function afterAdopt() {
   applyMarks(); drawMarks(); resolvePoints(); syncInputs(); render(); queueStrip(); setSave();

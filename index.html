@@ -288,8 +288,9 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
     <section class="block" id="fcBlock" aria-labelledby="h-fc" hidden>
       <h2 id="h-fc">Tiroteios registrados <small id="fcSub"></small></h2>
       <p class="fcroute" id="fcRoute" role="status" hidden></p>
-      <p class="hint">O <b>Fogo Cruzado</b> registra tiroteios com data e local. Com uma conta gratuita de lá, o app busca os registros dos últimos 12 meses e mostra os que ficam perto da sua rota. <a href="https://api.fogocruzado.org.br/sign-up" target="_blank" rel="noopener">Criar a conta</a></p>
-      <form class="fcform" id="fcForm">
+      <p class="hint">O <b>Fogo Cruzado</b> registra tiroteios com data e local aproximado. O app traz uma cópia dos registros dos últimos 12 meses na área do mapa.</p>
+      <p class="hint" id="fcAcct" hidden>Para atualizar pelo próprio app é preciso uma conta gratuita de lá. <a href="https://api.fogocruzado.org.br/sign-up" target="_blank" rel="noopener">Criar a conta</a></p>
+      <form class="fcform" id="fcForm" hidden>
         <input id="fcEmail" type="email" name="username" autocomplete="username" placeholder="E-mail da conta do Fogo Cruzado" aria-label="E-mail da conta do Fogo Cruzado" required>
         <input id="fcPass" type="password" name="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha da conta do Fogo Cruzado" required>
         <button class="btn" id="fcGo" type="submit">Entrar e buscar</button>
@@ -300,7 +301,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
         <button class="btn ghost" id="fcClear" type="button">Apagar</button>
       </div>
       <p class="hint" id="fcMsg" role="status" hidden></p>
-      <p class="hint">E-mail e senha vão direto do seu aparelho para o Fogo Cruzado e não ficam guardados. O app pede os registros da cidade inteira, sem dizer onde você está. Os tiroteios não mudam a nota de exposição; aparecem como aviso.</p>
+      <p class="hint">Os tiroteios não mudam a nota de exposição; aparecem como aviso. O ponto no mapa é aproximado: quando o endereço exato não é conhecido, o registro cai num ponto central do bairro ou da comunidade. Ao atualizar, e-mail e senha vão direto do seu aparelho para o Fogo Cruzado e não ficam guardados.</p>
     </section>
 
     <section class="block" aria-labelledby="h-marcas">

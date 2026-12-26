@@ -405,6 +405,27 @@ out.append({"k":"meta","bbox":[S,W,N,E],"kx":KX,"ky":KY,"n_nodes":len(gnodes),"n
     "light_cov":round(100*sum(p['len'] for p in pieces if p['lit']>=0 or (ML is not None and p['ml_cov']>=0.7))/sum(p['len'] for p in pieces),1)})
 nd=[]; 
 for la,lo in gnodes: nd+=list(q(la,lo))
+# ---------- tiroteios registrados pelo Fogo Cruzado, se fogocruzado_cidade.csv existir
+# O arquivo é o "CSV detalhado" da página pública de busca do Fogo Cruzado (api.fogocruzado.org.br/search):
+# estado Rio de Janeiro, cidade Rio de Janeiro, últimos 12 meses, tipo "Completo". Baixe pelo navegador, à mão.
+# Os termos do Fogo Cruzado pedem que a fonte seja citada.
+FC_CSV_ATRASO_H=6   # a exportação mostra a hora 6 h antes da que o serviço informa (conferido em 50 registros, navegador em UTC;
+                    # num navegador com outro fuso a diferença pode ser outra e o dia de registros da madrugada pode sair errado)
+if os.path.exists('fogocruzado_cidade.csv'):
+    import datetime
+    occ={}; ultimo=None
+    for r in csv.DictReader(open('fogocruzado_cidade.csv',encoding='utf-8')):
+        try:
+            la=float(r['latitude']); lo=float(r['longitude'])
+            d=datetime.datetime.strptime(r['data'].strip(),'%d/%m/%Y, %H:%M:%S').replace(tzinfo=datetime.timezone.utc)+datetime.timedelta(hours=FC_CSV_ATRASO_H)
+        except (ValueError,KeyError): continue
+        ultimo=d if ultimo is None or d>ultimo else ultimo
+        o=occ.setdefault(r['id'],[la,lo,d,r['police_action'].strip()=='true',False,r['main_reason'].strip()[:60]])
+        if r.get('id_victim','').strip(): o[4]=True
+    fcv=[[round(la,5),round(lo,5),int(d.timestamp()*1000),(1 if pa else 0)|(2 if vi else 0),why]
+         for la,lo,d,pa,vi,why in sorted(occ.values(),key=lambda o:o[2],reverse=True) if S<=la<=N and W<=lo<=E]
+    out[0]['fc_date']=(ultimo-datetime.timedelta(hours=3)).strftime('%Y-%m-%d'); out.append({"k":"fc","v":fcv})
+    print('Fogo Cruzado: na cidade',len(occ),'na área',len(fcv),'até',out[0]['fc_date'])
 out.append({"k":"nodes","v":nd})
 out.append({"k":"beach_nodes","v":beach_nodes})
 out.append({"k":"names","v":names})

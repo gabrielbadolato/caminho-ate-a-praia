@@ -12,7 +12,7 @@ Planejador de caminhada a pé até a praia no Recreio dos Bandeirantes (Rio de J
 - Traça a rota de ida e a de volta (a volta considera o tempo de caminhada mais o tempo na praia).
 - Mostra, numa faixa de 24 barras, como fica a exposição da melhor rota para cada hora de saída.
 - Usa o GPS do aparelho para marcar o ponto de saída e mostrar onde você está.
-- Mostra os tiroteios registrados pelo Fogo Cruzado perto da rota, para quem tem uma conta gratuita de lá. É um aviso; não muda a nota.
+- Mostra os tiroteios registrados pelo Fogo Cruzado na área nos últimos 12 meses e quantos ficam perto da rota. O app traz uma cópia desses registros; quem tem uma conta gratuita de lá pode atualizar pelo próprio app. É um aviso; não muda a nota.
 - Deixa você marcar trechos como "evitar sempre", "evitar à noite" ou "confio". Essas marcações pesam mais que a estimativa.
 
 ## Como a nota é calculada
@@ -31,7 +31,8 @@ A rota troca distância por exposição: aceita andar mais para passar por trech
 ## Limites
 
 - **A nota não é dado de crime.** Não existe dado público de assalto rua a rua no Rio. A nota é uma estimativa feita a partir das características da rua. Os tiroteios do Fogo Cruzado são registros reais, mas aparecem só como aviso e não cobrem assaltos.
-- A busca no Fogo Cruzado foi testada com um serviço simulado no formato da documentação deles, não com uma conta real.
+- Os registros do Fogo Cruzado embutidos são uma cópia de uma data, baixada da página pública de busca deles. O ponto de cada registro é aproximado: sem endereço exato, ele cai num ponto central do bairro ou da comunidade.
+- A atualização com conta do Fogo Cruzado foi testada com um serviço simulado que devolve respostas no formato real deles, não com uma conta real.
 - As moradias e os estabelecimentos vêm do Censo 2022. Ele não diz horário de funcionamento, e o que abriu ou fechou depois não aparece.
 - Há dado de iluminação em cerca de 48% das vias (mapeamento ou postes detectados em fotos de rua). No resto ela é estimada pelo tipo de via. Poste detectado em foto não garante lâmpada acesa, e boa parte das fotos é de 2024 ou antes.
 - Os pedidos de reparo de iluminação do 1746 são uma cópia de uma data e cobrem toda a iluminação pública, não só lâmpada apagada. Vêm somados por quadrado de 100 m, então valem para o quarteirão, não para um poste.
@@ -41,7 +42,7 @@ A rota troca distância por exposição: aceita andar mais para passar por trech
 
 O ponto de saída, as marcações e a posição do GPS ficam só no navegador do aparelho (`localStorage`). Nada disso é enviado para servidor nenhum. O site carrega a biblioteca de mapa e as fontes de CDNs públicas (cdnjs e Google Fonts).
 
-A única exceção é opcional: se você entrar com a sua conta do Fogo Cruzado, o aparelho envia o e-mail e a senha direto para o serviço deles e pede os registros da cidade inteira dos últimos 12 meses, sem informar a sua posição nem a sua rota. A senha não é guardada. Ficam no aparelho só os registros que caem na área do mapa.
+A única exceção é opcional: se você atualizar os tiroteios com a sua conta do Fogo Cruzado, o aparelho envia o e-mail e a senha direto para o serviço deles e pede os registros da cidade inteira dos últimos 12 meses, sem informar a sua posição nem a sua rota. A senha não é guardada. Ficam no aparelho só os registros que caem na área do mapa.
 
 ## Arquivos
 
@@ -63,6 +64,8 @@ python3 mapillary.py  # baixa os postes de luz detectados pelo Mapillary (precis
 python3 chamados1746.py  # baixa os pedidos de reparo de iluminação do 1746, já somados por quadrado
 python3 build.py    # gera ../data.json
 ```
+
+Para renovar os tiroteios, abra no navegador a [página de busca do Fogo Cruzado](https://api.fogocruzado.org.br/search), escolha estado e cidade do Rio de Janeiro, os últimos 12 meses e o tipo "Completo", toque em "CSV detalhado" e salve o arquivo como `tools/fogocruzado_cidade.csv` antes de rodar o `build.py`. O `build.py` guarda só os registros da área do mapa. Esse passo é manual: a página recusa navegador automático.
 
 Os passos `cnefe.py`, `mapillary.py` e `chamados1746.py` são opcionais: sem eles o `build.py` usa só o OpenStreetMap.
 
