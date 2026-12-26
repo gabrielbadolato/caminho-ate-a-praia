@@ -186,7 +186,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
 .comp{display:grid;grid-template-columns:86px minmax(0,1fr) 26px;gap:4px 8px;align-items:center;font-size:12.5px}
 .comp .bar{height:6px;border-radius:3px;background:var(--panel-2);overflow:hidden}
 .comp .bar i{display:block;height:100%;background:var(--ink-2);border-radius:3px}
-.comp span:last-child{text-align:right;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.comp span:nth-child(3n){text-align:right;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .facts{margin:0;padding:0;list-style:none;font-size:12.5px;color:var(--ink-2);display:flex;flex-direction:column;gap:2px}
 .sheet .grp{display:flex;flex-wrap:wrap;gap:6px}
 .sheet label.chk{font-size:12.5px;color:var(--ink-2);display:flex;gap:6px;align-items:center}
@@ -301,7 +301,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
         <button class="btn ghost" id="fcClear" type="button">Apagar</button>
       </div>
       <p class="hint" id="fcMsg" role="status" hidden></p>
-      <p class="hint">Os tiroteios não mudam a nota de exposição; aparecem como aviso. O ponto no mapa é aproximado: quando o endereço exato não é conhecido, o registro cai num ponto central do bairro ou da comunidade. Ao atualizar, e-mail e senha vão direto do seu aparelho para o Fogo Cruzado e não ficam guardados.</p>
+      <p class="hint">Os tiroteios aumentam a nota das ruas em volta, até uns 300 m: mais quando são recentes, próximos ou repetidos. O ponto no mapa é aproximado: quando o endereço exato não é conhecido, o registro cai num ponto central do bairro ou da comunidade. Em Ajustes dá para mudar o peso ou zerar. Ao atualizar, e-mail e senha vão direto do seu aparelho para o Fogo Cruzado e não ficam guardados.</p>
     </section>
 
     <section class="block" aria-labelledby="h-marcas">
@@ -324,6 +324,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
         <label for="wI">Trechos desertos</label><input id="wI" type="range" min="0" max="150" step="10" value="100"><output id="oI">1,0</output>
         <label for="wD">Escuridão</label><input id="wD" type="range" min="0" max="150" step="10" value="100"><output id="oD">1,0</output>
         <label for="wM">Abordagem de moto</label><input id="wM" type="range" min="0" max="150" step="10" value="100"><output id="oM">1,0</output>
+        <label for="wG">Tiroteios registrados</label><input id="wG" type="range" min="0" max="150" step="10" value="100"><output id="oG">1,0</output>
         <label for="vel">Ritmo (km/h)</label><input id="vel" type="range" min="35" max="65" step="1" value="48"><output id="oV">4,8</output>
       </div>
     </details>
@@ -336,10 +337,11 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
         <li><b>Escuro:</b> só conta depois do pôr do sol, calculado para a data. Usa a iluminação mapeada quando existe; sem ela, os postes de luz vistos em fotos de rua; sem foto, estima pelo tipo de via. Quarteirão com muitos pedidos de reparo de iluminação no último ano, ou com pedido ainda sem conserto, conta como mais escuro.</li>
         <li><b>Moto:</b> rua aberta a veículos e com pouca gente por perto.</li>
         <li><b>Ponto de emboscada:</b> passarela, túnel, escadaria, trilha.</li>
+        <li id="expFc"><b>Tiroteios:</b> entram por cima das quatro partes. Cada tiroteio registrado pelo Fogo Cruzado nos últimos 12 meses sobe a nota dos trechos a até uns 300 m, com mais força até 80 m, quando é recente e quando houve vítima. Vários no mesmo lugar somam. Vale para qualquer hora do dia.</li>
       </ul>
       <p>A rota troca distância por exposição: aceita andar mais para passar por trechos de nota menor.</p>
       <p><b>De onde vêm os dados.</b> As ruas são do OpenStreetMap (<span id="osmDate"></span>). As moradias, os estabelecimentos, as obras e os terrenos vêm do cadastro de endereços do Censo 2022, do IBGE. Os postes de luz são os que o Mapillary detectou em fotos de rua. Os pedidos de reparo de iluminação são os feitos à Central 1746 da Prefeitura até <span id="c1746"></span>, somados por quarteirão de 100 m pelo projeto aberto Mapa 1746.</p>
-      <p><b>Limites.</b> Não há dado público de crime rua a rua no Rio, então nada aqui é estatística de ocorrência. O Censo é de 2022 e não diz horário de funcionamento: comércio que abriu, fechou ou só funciona de dia pode estar errado. Há dado de iluminação em <span id="litCov"></span>% das vias; no resto ela é estimada. Poste detectado em foto não garante lâmpada acesa, e boa parte das fotos é de 2024 ou antes. Os pedidos de reparo cobrem toda a iluminação pública (lâmpada apagada é o mais comum, mas há outros) e são uma cópia de uma data: lâmpada que apagou depois não aparece. Use suas marcações para corrigir. A rota sai menos exposta, não segura.</p>
+      <p><b>Limites.</b> Não há dado público de assalto rua a rua no Rio. O único registro real de ocorrência que entra na nota são os tiroteios do Fogo Cruzado, que têm local aproximado e não cobrem assaltos; o resto é estimativa pelas características da rua. O Censo é de 2022 e não diz horário de funcionamento: comércio que abriu, fechou ou só funciona de dia pode estar errado. Há dado de iluminação em <span id="litCov"></span>% das vias; no resto ela é estimada. Poste detectado em foto não garante lâmpada acesa, e boa parte das fotos é de 2024 ou antes. Os pedidos de reparo cobrem toda a iluminação pública (lâmpada apagada é o mais comum, mas há outros) e são uma cópia de uma data: lâmpada que apagou depois não aparece. Use suas marcações para corrigir. A rota sai menos exposta, não segura.</p>
     </details>
   </aside>
 

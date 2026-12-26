@@ -74,13 +74,13 @@ function sunTimes(day) {
 // ---------------------------------------------------------------- estado
 var state = {
   home: null, dest: null,          // [lat, lon]; dest null = melhor acesso automático
-  profile: 2, stay: 60, wI: 100, wD: 100, wM: 100, vel: 48,
+  profile: 2, stay: 60, wI: 100, wD: 100, wM: 100, wG: 100, vel: 48,
   marks: [],                       // [x, y, tipo] no ponto médio do trecho; tipo A, N ou T
   ts: 0,                           // quando a pessoa mexeu pela última vez (0 = nada salvo ainda)
   now: true, min: 0, day: 0        // horário: só vale na sessão
 };
 function persistObj(withUi) {
-  var o = { home: state.home, dest: state.dest, profile: state.profile, stay: state.stay, wI: state.wI, wD: state.wD, wM: state.wM, vel: state.vel, marks: state.marks, ts: state.ts };
+  var o = { home: state.home, dest: state.dest, profile: state.profile, stay: state.stay, wI: state.wI, wD: state.wD, wM: state.wM, wG: state.wG, vel: state.vel, marks: state.marks, ts: state.ts };
   if (withUi) { o.now = state.now; o.min = state.min; o.day = state.day; }
   return o;
 }
@@ -89,7 +89,7 @@ function adopt(o) {
   var okPt = function (p) { return Array.isArray(p) && p.length === 2 && isFinite(p[0]) && isFinite(p[1]); };
   if (okPt(o.home)) state.home = [+o.home[0], +o.home[1]]; else if (o.home === null) state.home = null;
   if (okPt(o.dest)) state.dest = [+o.dest[0], +o.dest[1]]; else if (o.dest === null) state.dest = null;
-  ['profile', 'stay', 'wI', 'wD', 'wM', 'vel', 'ts'].forEach(function (k) { if (isFinite(o[k])) state[k] = +o[k]; });
+  ['profile', 'stay', 'wI', 'wD', 'wM', 'wG', 'vel', 'ts'].forEach(function (k) { if (isFinite(o[k])) state[k] = +o[k]; });
   state.profile = clamp(Math.round(state.profile), 0, 2);
   if (Array.isArray(o.marks)) state.marks = o.marks.filter(function (m) { return Array.isArray(m) && m.length === 3 && 'ANT'.indexOf(m[2]) >= 0; }).slice(0, 4000);
   if (typeof o.now === 'boolean') { state.now = o.now; if (isFinite(o.min)) state.min = +o.min; if (isFinite(o.day)) state.day = clamp(+o.day, 0, 6); }
@@ -146,7 +146,7 @@ var NAMES, isBeach, HAS_CN = false, HAS_ML = false;
 var off, adjE, adjN;
 var grid = new Map(), stamp, stampN = 0;
 var POLY = {}, POIS = [];
-var R, COMP;                             // nota por trecho no horário mostrado; COMP guarda as 4 partes
+var R, COMP, FCG;                        // nota por trecho no horário mostrado; COMP guarda as 5 partes; FCG = peso dos tiroteios por perto (0 a 1)
 var markOf;                              // Uint8Array por trecho: 0 nada, 1 A, 2 N, 3 T
 var ready = false;
 
@@ -190,7 +190,7 @@ function prepare(recs) {
   adjE = new Int32Array(2 * NE); adjN = new Int32Array(2 * NE); var fill = off.slice(0, NN);
   for (e = 0; e < NE; e++) { adjE[fill[EA[e]]] = e; adjN[fill[EA[e]]++] = EB[e]; adjE[fill[EB[e]]] = e; adjN[fill[EB[e]]++] = EA[e]; }
   isBeach = new Uint8Array(NN); D.beach_nodes.forEach(function (n) { isBeach[n] = 1; });
-  stamp = new Int32Array(NE); R = new Float32Array(NE); COMP = new Float32Array(NE * 4); markOf = new Uint8Array(NE);
+  stamp = new Int32Array(NE); R = new Float32Array(NE); COMP = new Float32Array(NE * NC); FCG = new Float32Array(NE); markOf = new Uint8Array(NE);
   ['sea', 'beach', 'water', 'wild', 'park'].forEach(function (k) {
     POLY[k] = D['poly_' + k].map(function (rings) {
       var bb = [1, 1, 0, 0];
@@ -254,13 +254,14 @@ function marksFromArray() {
 // ---------------------------------------------------------------- nota de exposição
 // postes por 100 m; a contagem inclui 18 m além de cada ponta do trecho
 function lampDens(e) { return F.mln[e] * 100 / (EL[e] + 36); }
+var NC = 5, FC_GAIN = 0.6;                // partes da nota; quanto um trecho cercado de tiroteios sobe (fração do que falta até 100)
 function computeR(ctx, out, comp) {
   var h = ctx.h, we = ctx.dow === 0 || ctx.dow === 6, sun = ctx.dow === 0, night = ctx.night;
   var flow = pw(we ? C_FLOW_WE : C_FLOW_WD, h);
   var shopF = pw(C_SHOP, h) * (sun ? 0.45 : (ctx.dow === 6 && h > 14 ? 0.75 : 1));
   var foodF = Math.min(1, pw(C_FOOD, h) * (we ? 1.1 : 1)), gymF = pw(C_GYM, h) * (sun ? 0.5 : 1), schF = we ? 0 : pw(C_SCH, h);
   var beachF = Math.min(1.2, pw(C_BEACH, h) * (we ? 1.15 : 1));
-  var wI = state.wI / 100, wD = state.wD / 100, wM = state.wM / 100;
+  var wI = state.wI / 100, wD = state.wD / 100, wM = state.wM / 100, wG = state.wG / 100;
   var dayI = 0.7 + 0.3 * night, dayM = 0.6 + 0.4 * night, dayT = 0.55 + 0.45 * night;
   for (var e = 0; e < NE; e++) {
     var c = EC[e], fl = EFL[e], orla = fl & 8 ? 1 : 0;
@@ -293,10 +294,12 @@ function computeR(ctx, out, comp) {
     var T = Math.max(fl & 1 ? 0.7 : 0, fl & 2 ? 1 : 0, c === 11 ? 0.5 : 0, c === 9 ? 0.55 : 0, c === 10 ? 0.7 : 0, (c === 7 || c === 8) ? 0.15 + 0.4 * vac : 0) * dayT;
     var a = clamp(I * wI, 0, 1), b = clamp(Dk * wD, 0, 1), m = clamp(Mo * wM, 0, 1);
     var r = 0.5 * Math.max(a, b, m, T) + 0.5 * (a + b + m + T) / 4;
+    // tiroteios registrados por perto: não entram na média (a maioria das ruas não tem nenhum); sobem a nota por cima
+    var g = clamp(FCG[e] * wG, 0, 1); if (g > 0) r += (1 - r) * FC_GAIN * g;
     var mk = markOf[e];
     if (mk === 1 || (mk === 2 && night > 0.5)) r = 1; else if (mk === 3) r *= 0.35;
     out[e] = r;
-    if (comp) { comp[4 * e] = I; comp[4 * e + 1] = Dk; comp[4 * e + 2] = Mo; comp[4 * e + 3] = T; }
+    if (comp) { comp[NC * e] = I; comp[NC * e + 1] = Dk; comp[NC * e + 2] = Mo; comp[NC * e + 3] = T; comp[NC * e + 4] = FCG[e]; }
   }
 }
 function avoided(e, night) { return markOf[e] === 1 || (markOf[e] === 2 && night > 0.5); }
@@ -486,10 +489,10 @@ function card(elm, lab, p) {
   meter.setAttribute('aria-label', parts.join(', ')); meter.title = parts.join(' · '); elm.appendChild(meter);
 }
 function reasons(e) {
-  var v = [['deserto', COMPtmp[0]], ['escuro', COMPtmp[1]], ['moto', COMPtmp[2]], ['ponto de emboscada', COMPtmp[3]]].filter(function (x) { return x[1] >= 0.45; }).sort(function (a, b) { return b[1] - a[1]; });
+  var v = [['deserto', COMPtmp[0]], ['escuro', COMPtmp[1]], ['moto', COMPtmp[2]], ['ponto de emboscada', COMPtmp[3]], ['tiroteios registrados por perto', COMPtmp[4] * state.wG / 100]].filter(function (x) { return x[1] >= 0.45; }).sort(function (a, b) { return b[1] - a[1]; });
   return v.slice(0, 2).map(function (x) { return x[0]; });
 }
-var COMPtmp = [0, 0, 0, 0], compW;
+var COMPtmp = [0, 0, 0, 0, 0], compW;
 function spotsOf(p, ctx, lab) {
   computeR(ctx, Rw1, compW);
   var out = [], run = null;
@@ -501,7 +504,7 @@ function spotsOf(p, ctx, lab) {
     } else run = null;
   }
   out.forEach(function (s) {
-    for (var k = 0; k < 4; k++) COMPtmp[k] = compW[4 * s.worst + k];
+    for (var k = 0; k < NC; k++) COMPtmp[k] = compW[NC * s.worst + k];
     var rs = avoided(s.worst, ctx.night) ? ['você marcou para evitar'] : reasons(s.worst);
     s.why = rs.length ? rs.join(' e ') : 'soma de fatores';
   });
@@ -607,8 +610,9 @@ function fillSheet(e) {
   $('shKind').textContent = CLS_NAME[EC[e]] + ' · trecho de ' + km(EL[e]);
   var r = R[e], lv = lvOf(r), pill = $('shPill'); pill.dataset.lv = lv; pill.textContent = 'exposição ' + LV_NAME[lv] + ' · ' + Math.round(r * 100) + ' às ' + hhmm(curMin());
   var comp = $('shComp'); comp.textContent = '';
-  ['Deserto', 'Escuro', 'Moto', 'Emboscada'].forEach(function (n, k) {
-    var v = COMP[4 * e + k]; comp.appendChild(el('span', null, n));
+  ['Deserto', 'Escuro', 'Moto', 'Emboscada', 'Tiroteios'].forEach(function (n, k) {
+    if (k === 4 && !fc.ts) return;
+    var v = COMP[NC * e + k]; comp.appendChild(el('span', null, n));
     var bar = el('div', 'bar'), fill = el('i'); fill.style.width = Math.round(v * 100) + '%'; bar.appendChild(fill); comp.appendChild(bar);
     comp.appendChild(el('span', null, String(Math.round(v * 100))));
   });
@@ -671,13 +675,33 @@ function hideMe() { if (meMarker) { meMarker.remove(); meCircle.remove(); meMark
 // O data.json traz uma cópia dos registros da área (D.fc). No site próprio dá para atualizar: o aparelho entra na
 // conta do usuário no Fogo Cruzado, pede os registros da cidade inteira (assim o serviço não fica sabendo de que
 // rua se trata) e guarda só os que caem na área do mapa. A senha não é guardada.
-// Os registros não entram na nota; aparecem como aviso. O local é aproximado.
+// Os registros sobem a nota das ruas em volta (fcScore) e aparecem no mapa. O local é aproximado.
 var fcOk = !window.claude && window.top === window.self;
 var FC_API = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('fcapi')) || 'https://api-service.fogocruzado.org.br/api/v2';
 var FC_KEY = 'olho-na-rua-fc-v1', FC_NEAR = 250, FC_DAYS = 365;
 var fc = { ts: 0, show: true, own: false, items: [] };      // items: [lat, lon, ms, marcas (1 ação policial, 2 com vítima), motivo]
 var fcBase = { ts: 0, items: [] }, fcLayer = null, fcBusy = false;
 function fcUseBase() { fc.ts = fcBase.ts; fc.items = fcBase.items; fc.own = false; }
+// Peso dos tiroteios para cada trecho, de 0 a 1. Como o local do registro é aproximado, o alcance é largo:
+// vale inteiro até 80 m do trecho e some por volta de 300 m. Registro recente pesa mais que antigo; com vítima, um pouco mais.
+function fcScore() {
+  if (!FCG) return; FCG.fill(0);
+  var now = Date.now(), its = [];
+  fc.items.forEach(function (it) {
+    var age = (now - it[2]) / 864e5; if (age > 400) return;
+    its.push([it[0], it[1], (age <= 90 ? 1 : Math.max(0.3, 1 - 0.7 * (age - 90) / 275)) * (it[3] & 2 ? 1.25 : 1)]);
+  });
+  if (!its.length) return;
+  for (var e = 0; e < NE; e++) {
+    var l = ELL[e], la = l[0][0], lo = l[0][1], s = 0;
+    for (var i = 0; i < its.length; i++) {
+      var it = its[i]; if (Math.abs(it[0] - la) > 0.0045 || Math.abs(it[1] - lo) > 0.0045) continue;
+      var d = distToLine(it[0], it[1], l); if (d > 330) continue;
+      s += it[2] * (d <= 80 ? 1 : Math.exp(-Math.pow((d - 80) / 110, 2)));
+    }
+    if (s > 0) FCG[e] = 1 - Math.exp(-s / 1.5);
+  }
+}
 function fcLoad() {
   if (Array.isArray(D.fc) && D.meta.fc_date) fcBase = { ts: Date.parse(D.meta.fc_date + 'T23:59:59-03:00'), items: D.fc };
   fcUseBase();
@@ -688,6 +712,7 @@ function fcLoad() {
     if (Array.isArray(o.items) && +o.ts > fcBase.ts) { fc.ts = +o.ts; fc.items = o.items; fc.own = true; }
   } catch (e) { }
 }
+function fcInit() { fcLoad(); fcScore(); }
 function fcSave() { if (!fcOk) return; try { localStorage.setItem(FC_KEY, JSON.stringify(fc.own ? { ts: fc.ts, show: fc.show, items: fc.items } : { ts: 0, show: fc.show, items: [] })); } catch (e) { } }
 function fcMsg(t) { var m = $('fcMsg'); m.textContent = t || ''; m.hidden = !t; }
 function dmy(ms, withYear) { var d = new Date(ms + TZ * 3600e3), p = function (n) { return (n < 10 ? '0' : '') + n; }; return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + (withYear ? '/' + d.getUTCFullYear() : ''); }
@@ -783,7 +808,7 @@ function fcRender() {
   }
 }
 function wireFc() {
-  fcLoad(); if (!fc.ts && !fcOk) return;
+  fcInit(); if (!fc.ts && !fcOk) return;
   $('fcBlock').hidden = false;
   map.createPane('fcPane').style.zIndex = 620; fcLayer = L.layerGroup().addTo(map);
   var form = $('fcForm');
@@ -794,24 +819,24 @@ function wireFc() {
     var email = $('fcEmail').value.trim(), pass = $('fcPass').value; if (!email || !pass) return;
     fcBusy = true; $('fcGo').disabled = true;
     fcFetchAll(email, pass, fcMsg).then(function (items) {
-      fc.items = items; fc.ts = Date.now(); fc.own = true; fcSave(); $('fcPass').value = ''; delete form.dataset.open;
+      fc.items = items; fc.ts = Date.now(); fc.own = true; fcSave(); fcScore(); $('fcPass').value = ''; delete form.dataset.open;
       fcMsg(items.length ? '' : 'O Fogo Cruzado não tem nenhum registro dentro da área do mapa nos últimos 12 meses.');
     }).catch(function (e) {
       fcMsg(e.status === 401 || e.status === 403 || /unauthor/i.test(e.message) ? 'O Fogo Cruzado não aceitou esse e-mail e senha. Confira os dois; a conta é a criada no site deles.'
         : e.status === 429 ? 'O Fogo Cruzado pediu para esperar um pouco. Tente de novo em alguns minutos; os registros anteriores foram mantidos.'
           : e instanceof TypeError ? 'Não consegui falar com o Fogo Cruzado. Veja se há sinal e tente de novo.'
             : 'A busca no Fogo Cruzado falhou (' + e.message + '). Os registros anteriores foram mantidos.');
-    }).then(function () { fcBusy = false; $('fcGo').disabled = false; fcDraw(); fcRender(); if (selEdge >= 0 && !$('sheet').hidden) fillSheet(selEdge); });
+    }).then(function () { fcBusy = false; $('fcGo').disabled = false; fcDraw(); render(); queueStrip(); if (selEdge >= 0 && !$('sheet').hidden) fillSheet(selEdge); });
   });
   $('fcUpdate').addEventListener('click', function () { form.dataset.open = '1'; form.hidden = false; ($('fcEmail').value ? $('fcPass') : $('fcEmail')).focus(); });
-  $('fcClear').addEventListener('click', function () { fcUseBase(); fcSave(); delete form.dataset.open; fcMsg(''); fcDraw(); fcRender(); });
+  $('fcClear').addEventListener('click', function () { fcUseBase(); fcSave(); fcScore(); delete form.dataset.open; fcMsg(''); fcDraw(); render(); queueStrip(); });
 }
 function afterAdopt() {
   applyMarks(); drawMarks(); resolvePoints(); syncInputs(); render(); queueStrip(); setSave();
 }
 function syncInputs() {
   $('fica').value = String(state.stay);
-  [['wI', 'oI'], ['wD', 'oD'], ['wM', 'oM']].forEach(function (p) { $(p[0]).value = state[p[0]]; $(p[1]).textContent = (state[p[0]] / 100).toFixed(1).replace('.', ','); });
+  [['wI', 'oI'], ['wD', 'oD'], ['wM', 'oM'], ['wG', 'oG']].forEach(function (p) { $(p[0]).value = state[p[0]]; $(p[1]).textContent = (state[p[0]] / 100).toFixed(1).replace('.', ','); });
   $('vel').value = state.vel; $('oV').textContent = (state.vel / 10).toFixed(1).replace('.', ',');
 }
 
@@ -831,7 +856,7 @@ function wire() {
   $('strip').addEventListener('pointerover', function (ev) { var b = ev.target.closest('button'); if (b) stripTip(+b.dataset.h); });
   $('strip').addEventListener('focusin', function (ev) { var b = ev.target.closest('button'); if (b) stripTip(+b.dataset.h); });
   $('strip').addEventListener('pointerleave', function () { stripTip(-1); });
-  [['wI', 'oI'], ['wD', 'oD'], ['wM', 'oM'], ['vel', 'oV']].forEach(function (p) {
+  [['wI', 'oI'], ['wD', 'oD'], ['wM', 'oM'], ['wG', 'oG'], ['vel', 'oV']].forEach(function (p) {
     $(p[0]).addEventListener('input', function () { state[p[0]] = +this.value; $(p[1]).textContent = (state[p[0]] / (p[0] === 'vel' ? 10 : 100)).toFixed(1).replace('.', ','); render(); });
     $(p[0]).addEventListener('change', function () { touch(); queueStrip(); });
   });
@@ -924,7 +949,7 @@ function start(hotData) {
   if (hotData && typeof hotData === 'object' && hotData.ts !== undefined) adopt(hotData);
   fetch('data.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (recs) {
     prepare(recs);
-    dist = new Float64Array(NN); prevE = new Int32Array(NN); Rw1 = new Float32Array(NE); Rw2 = new Float32Array(NE); costW = new Float32Array(NE); compW = new Float32Array(NE * 4);
+    dist = new Float64Array(NN); prevE = new Int32Array(NN); Rw1 = new Float32Array(NE); Rw2 = new Float32Array(NE); costW = new Float32Array(NE); compW = new Float32Array(NE * NC);
     $('osmDate').textContent = 'cópia de ' + D.meta.osm_date.split('-').reverse().join('/'); $('litCov').textContent = String(Math.round(D.meta.light_cov || D.meta.lit_cov));
     $('c1746').textContent = D.meta.c1746 ? D.meta.c1746.split('-').reverse().join('/') : 'data não informada';
     initMap(); wire(); wireFc(); applyMarks(); drawMarks(); resolvePoints(); syncInputs();
@@ -939,6 +964,18 @@ function start(hotData) {
 if (!window.claude && window.top === window.self && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { });
 // para conferência: quantos km de via caem em cada nível no horário mostrado
 window.olhoNiveis = function () { var by = [0, 0, 0, 0]; for (var e = 0; e < NE; e++) by[lvOf(R[e])] += EL[e]; return by.map(function (m) { return Math.round(m / 100) / 10; }); };
+// para conferência: efeito dos tiroteios na nota no horário mostrado (compara com o peso zerado)
+window.olhoTiros = function () {
+  var keep = state.wG, ctx = ctxFor(curDay(), curMin()), a = new Float32Array(NE), z = new Float32Array(NE), o = { trechos: NE, tocados: 0, pctComprimento: 0, fortes: 0, subiramDeNivel: 0, maiorAumento: 0, ondeMaior: -1 }, len = 0, tot = 0;
+  state.wG = 100; computeR(ctx, a); state.wG = 0; computeR(ctx, z); state.wG = keep;
+  for (var e = 0; e < NE; e++) {
+    tot += EL[e]; if (FCG[e] > 0.02) { o.tocados++; len += EL[e]; if (FCG[e] > 0.6) o.fortes++; }
+    if (lvOf(a[e]) > lvOf(z[e])) o.subiramDeNivel++;
+    if (a[e] - z[e] > o.maiorAumento) { o.maiorAumento = a[e] - z[e]; o.ondeMaior = e; }
+  }
+  o.pctComprimento = Math.round(100 * len / tot); o.maiorAumento = Math.round(o.maiorAumento * 100);
+  return o;
+};
 var hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(function () { return persistObj(true); });
 if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});

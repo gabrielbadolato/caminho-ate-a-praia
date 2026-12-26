@@ -12,7 +12,7 @@ Planejador de caminhada a pé até a praia no Recreio dos Bandeirantes (Rio de J
 - Traça a rota de ida e a de volta (a volta considera o tempo de caminhada mais o tempo na praia).
 - Mostra, numa faixa de 24 barras, como fica a exposição da melhor rota para cada hora de saída.
 - Usa o GPS do aparelho para marcar o ponto de saída e mostrar onde você está.
-- Mostra os tiroteios registrados pelo Fogo Cruzado na área nos últimos 12 meses e quantos ficam perto da rota. O app traz uma cópia desses registros; quem tem uma conta gratuita de lá pode atualizar pelo próprio app. É um aviso; não muda a nota.
+- Mostra os tiroteios registrados pelo Fogo Cruzado na área nos últimos 12 meses e quantos ficam perto da rota, e sobe a nota das ruas em volta deles. O app traz uma cópia desses registros; quem tem uma conta gratuita de lá pode atualizar pelo próprio app.
 - Deixa você marcar trechos como "evitar sempre", "evitar à noite" ou "confio". Essas marcações pesam mais que a estimativa.
 
 ## Como a nota é calculada
@@ -26,11 +26,13 @@ A nota junta quatro coisas:
 | Moto | rua aberta a veículos e com pouca gente por perto |
 | Emboscada | passarela, túnel, escadaria, trilha |
 
+Por cima dessas quatro partes entram os tiroteios: cada registro do Fogo Cruzado nos últimos 12 meses sobe a nota dos trechos a até uns 300 m, com mais força até 80 m, quando é recente e quando houve vítima. Vários no mesmo lugar somam. O peso pode ser mudado ou zerado em Ajustes.
+
 A rota troca distância por exposição: aceita andar mais para passar por trechos de nota menor. Os pesos ficam no começo do `app.js`.
 
 ## Limites
 
-- **A nota não é dado de crime.** Não existe dado público de assalto rua a rua no Rio. A nota é uma estimativa feita a partir das características da rua. Os tiroteios do Fogo Cruzado são registros reais, mas aparecem só como aviso e não cobrem assaltos.
+- **A nota não é estatística de assalto.** Não existe dado público de assalto rua a rua no Rio. A nota é uma estimativa feita a partir das características da rua. O único registro real de ocorrência que entra nela são os tiroteios do Fogo Cruzado, que têm local aproximado e não cobrem assaltos.
 - Os registros do Fogo Cruzado embutidos são uma cópia de uma data, baixada da página pública de busca deles. O ponto de cada registro é aproximado: sem endereço exato, ele cai num ponto central do bairro ou da comunidade.
 - A atualização com conta do Fogo Cruzado foi testada com um serviço simulado que devolve respostas no formato real deles, não com uma conta real.
 - As moradias e os estabelecimentos vêm do Censo 2022. Ele não diz horário de funcionamento, e o que abriu ou fechou depois não aparece.
