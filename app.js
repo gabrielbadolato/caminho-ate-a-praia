@@ -142,7 +142,7 @@ var D = {}, NN, NE, bbox;
 var NLAT, NLON, NMX, NMY;                // nós
 var EA, EB, EL, EC, ENAME, ESEQ, ELIT, EFL, EGM, ELL, EBB;   // trechos
 var F = {};                              // colunas do entorno
-var NAMES, isBeach, HAS_CN = false;
+var NAMES, isBeach, HAS_CN = false, HAS_ML = false;
 var off, adjE, adjN;
 var grid = new Map(), stamp, stampN = 0;
 var POLY = {}, POIS = [];
@@ -165,6 +165,9 @@ function prepare(recs) {
   ['shop', 'food', 'c24', 'gym', 'sch', 'gate', 'bus', 'bld', 'apt', 'vac', 'wat', 'park'].forEach(function (k) { F[k] = Float32Array.from(D['e_' + k]); });
   // colunas do cadastro de endereços do Censo 2022 (IBGE); se o data.json for antigo, ficam zeradas
   HAS_CN = !!D.meta.cnefe;
+  // postes de luz detectados em fotos de rua (Mapillary): quantidade por trecho e quanto do trecho foi fotografado (0 a 10)
+  HAS_ML = !!D.meta.mapillary;
+  ['mln', 'mlc'].forEach(function (k) { F[k] = D['e_' + k] ? Float32Array.from(D['e_' + k]) : new Float32Array(NE); });
   ['cdom', 'cport', 'cshop', 'cfood', 'cc24', 'cgym', 'csch', 'cobra', 'clot', 'cdead'].forEach(function (k) { F[k] = D['e_' + k] ? Float32Array.from(D['e_' + k]) : new Float32Array(NE); });
   NAMES = D.names;
   EGM = new Array(NE); ELL = new Array(NE); EBB = new Float64Array(NE * 4);
@@ -249,6 +252,8 @@ function marksFromArray() {
 }
 
 // ---------------------------------------------------------------- nota de exposição
+// postes por 100 m; a contagem inclui 18 m além de cada ponta do trecho
+function lampDens(e) { return F.mln[e] * 100 / (EL[e] + 36); }
 function computeR(ctx, out, comp) {
   var h = ctx.h, we = ctx.dow === 0 || ctx.dow === 6, sun = ctx.dow === 0, night = ctx.night;
   var flow = pw(we ? C_FLOW_WE : C_FLOW_WD, h);
@@ -272,7 +277,10 @@ function computeR(ctx, out, comp) {
     var vac = Math.min(1, F.vac[e] / 10 + F.park[e] / 10 * (0.2 + 0.6 * night)
       + Math.min(F.clot[e], 2) * 0.25 + Math.min(F.cdead[e], 4) * 0.06 + Math.min(F.cobra[e], 3) * 0.1 * night);
     var I = clamp(((1 - A) * (1 + 0.25 * vac) + 0.2 * vac * A + 0.1 * F.wat[e] / 10) * dayI, 0, 1);
-    var dark = ELIT[e] === 1 ? 0.12 : ELIT[e] === 0 ? 1 : (orla ? Math.min(0.3, DARKCLS[c]) : DARKCLS[c]);
+    // luz: vale o que está mapeado; sem isso, os postes vistos em fotos; sem foto, estimativa pelo tipo de via
+    var dark = ELIT[e] === 1 ? 0.12 : ELIT[e] === 0 ? 1
+      : F.mlc[e] >= 7 ? 0.85 - 0.7 * Math.min(1, lampDens(e) / 4)
+        : (orla ? Math.min(0.3, DARKCLS[c]) : DARKCLS[c]);
     if (fl & 4) dark = Math.min(1, dark + 0.15);
     var Dk = night * dark;
     var Mo = MOTOCLS[c] > 0 ? MOTOCLS[c] * (0.3 + 0.7 * (1 - A)) * dayM : 0.15 * (1 - A) * dayM;
@@ -419,7 +427,7 @@ function queueRepaint() { if (repaintQ) return; repaintQ = requestAnimationFrame
 function initMap() {
   var S = bbox[0], W = bbox[1], N = bbox[2], E = bbox[3];
   map = L.map('map', { minZoom: 13, maxZoom: 18, zoomControl: false, maxBounds: [[S - 0.01, W - 0.01], [N + 0.01, E + 0.01]], maxBoundsViscosity: 0.9, attributionControl: true });
-  map.attributionControl.setPrefix(false).addAttribution('Ruas: © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a> · Endereços: IBGE, Censo 2022');
+  map.attributionControl.setPrefix(false).addAttribution('Ruas: © <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a> · Endereços: IBGE, Censo 2022 · Postes: © <a href="https://www.mapillary.com">Mapillary</a>');
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   map.createPane('base').style.zIndex = 100; map.createPane('halo').style.zIndex = 150;
   var Grid = L.GridLayer.extend({ createTile: function (co) { var cv = document.createElement('canvas'); this.options.draw(cv, co); return cv; } });
@@ -600,7 +608,9 @@ function fillSheet(e) {
   });
   var f = $('shFacts'); f.textContent = ''; var fl = EFL[e];
   var add = function (t) { f.appendChild(el('li', null, t)); };
-  add('Iluminação: ' + (ELIT[e] === 1 ? 'mapeada como iluminada' : ELIT[e] === 0 ? 'mapeada como sem luz' : 'sem dado, estimada pelo tipo de via'));
+  add('Iluminação: ' + (ELIT[e] === 1 ? 'mapeada como iluminada' : ELIT[e] === 0 ? 'mapeada como sem luz'
+    : F.mlc[e] >= 7 ? (F.mln[e] ? 'postes de luz vistos em fotos de rua: ' + F.mln[e] + (F.mln[e] >= 15 ? ' ou mais' : '') : 'rua fotografada, nenhum poste de luz detectado')
+      : 'sem dado, estimada pelo tipo de via'));
   var com = Math.max(F.shop[e], F.cshop[e]) + Math.max(F.food[e], F.cfood[e]) + Math.max(F.c24[e], F.cc24[e]) + Math.max(F.gym[e], F.cgym[e]);
   add(com ? 'Comércio e serviços por perto: ' + Math.round(com) : 'Nenhum comércio registrado por perto');
   if (HAS_CN) add(F.cdom[e] ? 'Moradias por perto (Censo 2022): ' + (F.cdom[e] >= 400 ? '400 ou mais' : F.cdom[e]) : 'Nenhuma moradia registrada por perto');
@@ -767,7 +777,7 @@ function start(hotData) {
   fetch('data.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (recs) {
     prepare(recs);
     dist = new Float64Array(NN); prevE = new Int32Array(NN); Rw1 = new Float32Array(NE); Rw2 = new Float32Array(NE); costW = new Float32Array(NE); compW = new Float32Array(NE * 4);
-    $('osmDate').textContent = 'cópia de ' + D.meta.osm_date.split('-').reverse().join('/'); $('litCov').textContent = String(Math.round(D.meta.lit_cov));
+    $('osmDate').textContent = 'cópia de ' + D.meta.osm_date.split('-').reverse().join('/'); $('litCov').textContent = String(Math.round(D.meta.light_cov || D.meta.lit_cov));
     initMap(); wire(); applyMarks(); drawMarks(); resolvePoints(); syncInputs();
     ready = true; lastNowBucket = Math.floor(rioToday().min / 5);
     render(); buildStrip(); fitRoute(); setSave();

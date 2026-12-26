@@ -258,6 +258,27 @@ def cn_sum(cat,ls,rad):
     for i in t.query(ls.buffer(rad)):
         if ls.distance(Point(xy(*pts[i])))<=rad: s+=ws[i]
     return s
+# ---------- postes de luz e fotos de rua do Mapillary, se mapillary_area.csv existir (ver mapillary.py)
+ML=None
+if os.path.exists('mapillary_area.csv'):
+    ml_l=[]; ml_f=[]; ml_fy=[]
+    for r in csv.DictReader(open('mapillary_area.csv',encoding='utf-8')):
+        pt=Point(xy(float(r['lat']),float(r['lon'])))
+        if r['tipo']=='L': ml_l.append(pt)
+        else: ml_f.append(pt); ml_fy.append(int(r['ano']))
+    ML=(STRtree(ml_l),ml_l,STRtree(ml_f),ml_f,ml_fy)
+    print('Mapillary postes',len(ml_l),'pontos com foto',len(ml_f))
+def ml_of(ls):
+    # devolve (postes a até 18 m, fração do trecho com foto a até 20 m, ano da foto mais recente)
+    lt,lp,ft,fp,fy=ML
+    nl=sum(1 for i in lt.query(ls.buffer(18)) if ls.distance(lp[i])<=18)
+    k=max(1,int(round(ls.length/20))); hit=0; yr=0
+    for j in range(k+1):
+        q=ls.interpolate(j/k,normalized=True); ok=False
+        for i in ft.query(q.buffer(20)):
+            if q.distance(fp[i])<=20: ok=True; yr=max(yr,fy[i])
+        hit+=ok
+    return nl,hit/(k+1),yr
 CN_COLS=[('dom',40),('port',45),('shop',45),('food',45),('c24',45),('gym',45),('sch',60),('obra',40),('lot',40),('dead',40)]
 
 # ---------- names
@@ -300,6 +321,7 @@ for p in pieces:
     p['orla']=1 if ls.intersects(beach_buf) else 0
     if CN is not None:
         for cat,rad in CN_COLS: p['cn_'+cat]=cn_sum(cat,ls,rad)
+    if ML is not None: p['ml_n'],p['ml_cov'],p['ml_yr']=ml_of(ls)
 # label sequence along street
 byname=collections.defaultdict(list)
 for i,p in enumerate(pieces):
@@ -317,6 +339,18 @@ print('lit',collections.Counter(p['lit'] for p in pieces))
 print('cls',collections.Counter(p['c'] for p in pieces))
 for k in('shop','food','c24','gate','bus','bld','apt','vac','wat','park','orla','pol'):
     print(k,sum(1 for p in pieces if p[k]>0))
+if ML is not None:
+    tot=sum(p['len'] for p in pieces)
+    print('Mapillary: vias fotografadas (>=70%% do trecho) %.0f%% do comprimento'%(100*sum(p['len'] for p in pieces if p['ml_cov']>=0.7)/tot))
+    for lab,v in(('lit=sim',1),('lit=nao',0),('sem dado',-1)):
+        s=[p for p in pieces if p['lit']==v and p['ml_cov']>=0.7 and p['len']>=30]
+        if s: print('  OSM',lab,'trechos fotografados',len(s),'com poste detectado %.0f%%'%(100*sum(1 for p in s if p['ml_n']>0)/len(s)),'postes por 100 m (mediana) %.1f'%sorted(100*p['ml_n']/p['len'] for p in s)[len(s)//2])
+    print('  ano da foto mais recente',sorted(collections.Counter(p['ml_yr'] for p in pieces if p['ml_yr']).items()))
+    alld=[]
+    tr=STRtree([p['ls'] for p in pieces]); 
+    for pt in ML[1][::5]:
+        c=tr.query(pt.buffer(80)); alld.append(min((pieces[i]['ls'].distance(pt) for i in c),default=999))
+    alld.sort(); print('  distancia poste->via mais proxima: mediana %.1f m, p90 %.1f m, sem via a 80 m %.0f%%'%(alld[len(alld)//2],alld[int(len(alld)*.9)],100*sum(1 for x in alld if x>=999)/len(alld)))
 litlen=sum(p['len'] for p in pieces if p['lit']>=0); print('lit coverage by length %.1f%%'%(100*litlen/sum(p['len'] for p in pieces)))
 
 # ---------- output
@@ -338,7 +372,8 @@ def polys_out(geom,simp=2.0,minarea=150):
                 res.append([ring(gg.exterior.coords)]+[ring(r.coords) for r in gg.interiors if Polygon(r).area>400])
     return res
 out=[]
-out.append({"k":"meta","bbox":[S,W,N,E],"kx":KX,"ky":KY,"n_nodes":len(gnodes),"n_edges":len(pieces),"osm_date":"2026-12-25","lit_cov":round(100*litlen/sum(p['len'] for p in pieces),1),"cnefe":CN is not None})
+out.append({"k":"meta","bbox":[S,W,N,E],"kx":KX,"ky":KY,"n_nodes":len(gnodes),"n_edges":len(pieces),"osm_date":"2026-12-25","lit_cov":round(100*litlen/sum(p['len'] for p in pieces),1),"cnefe":CN is not None,"mapillary":ML is not None,
+    "light_cov":round(100*sum(p['len'] for p in pieces if p['lit']>=0 or (ML is not None and p['ml_cov']>=0.7))/sum(p['len'] for p in pieces),1)})
 nd=[]; 
 for la,lo in gnodes: nd+=list(q(la,lo))
 out.append({"k":"nodes","v":nd})
@@ -357,6 +392,8 @@ for p in pieces:
     for k in('shop','food','c24','gym','sch'): cols[k].append(round(min(p[k],9)*2)/2 if p[k]%1 else int(min(p[k],9)))
     cols['gate'].append(min(p['gate'],6)); cols['bus'].append(min(p['bus'],4)); cols['bld'].append(min(p['bld'],20)); cols['apt'].append(min(p['apt'],8))
     for k in('vac','wat','park'): cols[k].append(round(p[k]*10))
+    if ML is not None:
+        cols['mln'].append(min(p['ml_n'],15)); cols['mlc'].append(round(p['ml_cov']*10))
     if CN is not None:
         cols['cdom'].append(min(int(p['cn_dom']),400)); cols['cport'].append(min(int(p['cn_port']),8))
         for k in('shop','food','c24','gym','sch'): cols['c'+k].append(round(min(p['cn_'+k],12)*2)/2)

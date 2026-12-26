@@ -21,7 +21,7 @@ A nota junta quatro coisas:
 | Parte | O que olha |
 |---|---|
 | Deserto | quanta gente mora no trecho, comércio aberto naquela hora, prédios com portaria, movimento esperado para o tipo de via, beira de mato, terreno baldio, obra ou canal |
-| Escuro | só conta depois do pôr do sol (calculado para a data); usa o dado de iluminação quando existe, senão estima pelo tipo de via |
+| Escuro | só conta depois do pôr do sol (calculado para a data); usa a iluminação mapeada quando existe, depois os postes de luz vistos em fotos de rua, e sem foto estima pelo tipo de via |
 | Moto | rua aberta a veículos e com pouca gente por perto |
 | Emboscada | passarela, túnel, escadaria, trilha |
 
@@ -31,7 +31,7 @@ A rota troca distância por exposição: aceita andar mais para passar por trech
 
 - **Não é dado de crime.** Não existe dado público de ocorrência rua a rua no Rio. A nota é uma estimativa feita a partir das características da rua.
 - As moradias e os estabelecimentos vêm do Censo 2022. Ele não diz horário de funcionamento, e o que abriu ou fechou depois não aparece.
-- A iluminação está mapeada em cerca de 23% das vias. No resto ela é estimada pelo tipo de via.
+- Há dado de iluminação em cerca de 48% das vias (mapeamento ou postes detectados em fotos de rua). No resto ela é estimada pelo tipo de via. Poste detectado em foto não garante lâmpada acesa, e boa parte das fotos é de 2024 ou antes.
 - A rota sai menos exposta, não segura. O app ajuda a decidir, não garante nada.
 
 ## Privacidade
@@ -54,13 +54,16 @@ mkdir -p osm
 python3 fetch.py    # baixa a área do OpenStreetMap em blocos
 python3 parse.py    # junta tudo em osm.pkl
 python3 cnefe.py    # baixa o cadastro de endereços do Censo 2022 (uns 95 MB) e recorta a área
+python3 mapillary.py  # baixa os postes de luz detectados pelo Mapillary (precisa de chave, veja abaixo)
 python3 build.py    # gera ../data.json
 ```
 
-O passo do `cnefe.py` é opcional: sem ele o `build.py` usa só o OpenStreetMap.
+Os passos `cnefe.py` e `mapillary.py` são opcionais: sem eles o `build.py` usa só o OpenStreetMap.
 
-Para outra área, mude os limites (`W, E, S, N`) no começo de `fetch.py`, `cnefe.py` e `build.py`. Fora do município do Rio, troque também o endereço do arquivo no `cnefe.py`.
+O `mapillary.py` precisa de `pip install mapbox-vector-tile` e de uma chave gratuita, criada em mapillary.com/dashboard/developers e passada pela variável `MAPILLARY_TOKEN`. A chave não deve ser gravada no repositório.
+
+Para outra área, mude os limites (`W, E, S, N`) no começo de `fetch.py`, `cnefe.py`, `mapillary.py` e `build.py`. Fora do município do Rio, troque também o endereço do arquivo no `cnefe.py`.
 
 ## Créditos
 
-Dados de ruas: © colaboradores do OpenStreetMap, sob a licença ODbL. Moradias e estabelecimentos: IBGE, Cadastro Nacional de Endereços para Fins Estatísticos (CNEFE), Censo Demográfico 2022. Mapa desenhado com Leaflet.
+Dados de ruas: © colaboradores do OpenStreetMap, sob a licença ODbL. Moradias e estabelecimentos: IBGE, Cadastro Nacional de Endereços para Fins Estatísticos (CNEFE), Censo Demográfico 2022. Postes de luz: © Mapillary, detectados em fotos de rua. Mapa desenhado com Leaflet.
